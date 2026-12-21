@@ -309,6 +309,8 @@ abstract class KdbxObject extends KdbxNode {
       _hasLocalEdit = true,
       _isKnownOutsideThisSession = false,
       super.create(nodeName) {
+    // Setting the UUID already registers the child with the file.
+    parent?.checkNotRemovedByMerge();
     _uuid.set(KdbxUuid.random());
   }
 
@@ -401,6 +403,7 @@ abstract class KdbxObject extends KdbxNode {
       customIconUuid.get()?.let((uuid) => file.body.meta.customIcons[uuid]);
 
   set customIcon(KdbxCustomIcon? icon) {
+    checkNotRemovedByMerge();
     if (icon != null) {
       file.body.meta.addCustomIcon(icon);
       customIconUuid.set(icon.uuid);

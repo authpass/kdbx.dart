@@ -110,12 +110,16 @@ extension KdbxDao on KdbxFile {
     }
   }
 
-  void deleteGroup(KdbxGroup group) {
-    move(group, getRecycleBinOrCreate());
-  }
+  void deleteGroup(KdbxGroup group) => _recycle(group);
 
-  void deleteEntry(KdbxEntry entry) {
-    move(entry, getRecycleBinOrCreate());
+  void deleteEntry(KdbxEntry entry) => _recycle(entry);
+
+  void _recycle(KdbxObject object) {
+    // Creating the bin would change the file even if move then failed.
+    if (object.isRemovedByMerge) {
+      throw KdbxObjectRemovedException(object);
+    }
+    move(object, getRecycleBinOrCreate());
   }
 
   void _checkParent(KdbxObject object, KdbxGroup target) {

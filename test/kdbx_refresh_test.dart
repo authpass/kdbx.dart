@@ -114,6 +114,39 @@ void main() {
     expect(saved.body.deletedObjects, isEmpty);
   });
 
+  group('rejected edits after a refresh', () {
+    late KdbxGroup folder;
+    final removed = throwsA(isA<KdbxObjectRemovedException>());
+
+    setUp(() async {
+      folder = root.groups.single;
+      remote.deletePermanently(remote.body.rootGroup.groups.single);
+      (await cache.prepareRefresh(await remote.save())).apply();
+      expect(held.isRemovedByMerge, isTrue);
+      expect(cache.isDirty, isFalse);
+    });
+
+    test('do not install a custom icon', () {
+      final icon = KdbxCustomIcon(uuid: KdbxUuid.random(), data: Uint8List(1));
+      expect(() => held.customIcon = icon, removed);
+      expect(cache.body.meta.customIcons, isEmpty);
+      expect(cache.isDirty, isFalse);
+    });
+
+    test('do not create a recycle bin', () {
+      expect(() => cache.deleteEntry(held), removed);
+      expect(() => cache.deleteGroup(folder), removed);
+      expect(cache.recycleBin, isNull);
+      expect(cache.isDirty, isFalse);
+    });
+
+    test('do not register unreachable children as dirty', () {
+      expect(() => cache.createGroup(parent: folder, name: 'new'), removed);
+      expect(() => KdbxEntry.create(cache, folder), removed);
+      expect(cache.isDirty, isFalse);
+    });
+  });
+
   test('restoring an older snapshot discards cache-only data', () async {
     final backup = await remote.save();
     held.setString(KdbxKeyCommon.PASSWORD, ProtectedValue.fromString('newer'));
