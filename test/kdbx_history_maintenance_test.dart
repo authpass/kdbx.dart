@@ -515,6 +515,78 @@ void main() {
     );
 
     test(
+      'a rescued revision does not dirty a peer with no history (#35)',
+      () async {
+        await withClock(fakeClock, () async {
+          final (base, _) = await fileWithCleanEntry();
+          base.body.meta.historyMaxItems.set(0);
+          final a = await testUtil.saveAndRead(base);
+          final b = await testUtil.saveAndRead(base);
+          final local = a.body.rootGroup.entries.single;
+          final peer = b.body.rootGroup.entries.single;
+          now = now.add(const Duration(seconds: 1));
+          local.setString(TestUtil.keyTitle, PlainValue('only copy'));
+          await editAndSave(b, peer, 'remote');
+          a.merge(b);
+          expect(titlesOf(local), ['only copy']);
+
+          // A's temporary exemption applies only to its own history.
+          expect(b.merge(a).totalChanges(), 0);
+          expect(b.isDirty, isFalse);
+          final saved = await testUtil.saveAndRead(a);
+          final changes = <Object>[];
+          final fileEvents = b.dirtyObjectsChanged.listen(changes.add);
+          final entryEvents = peer.changes.listen(changes.add);
+          addTearDown(fileEvents.cancel);
+          addTearDown(entryEvents.cancel);
+          for (var round = 0; round < 3; round++) {
+            final result = b.merge(saved);
+            expect(result.totalChanges(), 0);
+            expect(result.events, isEmpty);
+            expect(peer.history, isEmpty);
+            expect(peer.isDirty, isFalse);
+            expect(b.isDirty, isFalse);
+            expect(saved.merge(b).totalChanges(), 0);
+            expect(saved.isDirty, isFalse);
+            expect(titlesOf(saved.body.rootGroup.entries.single), [
+              'only copy',
+            ]);
+          }
+          await Future<void>.delayed(Duration.zero);
+          expect(changes, isEmpty);
+        });
+      },
+    );
+
+    test(
+      'a stale version outside the count or size limit is a no-op',
+      () async {
+        await withClock(fakeClock, () async {
+          for (final bySize in [false, true]) {
+            final (base, _) = await fileWithCleanEntry();
+            if (bySize) {
+              base.body.meta.historyMaxSize.set(0);
+            } else {
+              base.body.meta.historyMaxItems.set(1);
+            }
+            final stale = await testUtil.saveAndRead(base);
+            final local = await testUtil.saveAndRead(base);
+            final entry = local.body.rootGroup.entries.single;
+            await editAndSave(local, entry, 'first');
+            await editAndSave(local, entry, 'second');
+            final before = entry.history.toList();
+            expect(before, hasLength(bySize ? 0 : 1));
+            final result = local.merge(stale);
+            expect(result.totalChanges(), 0);
+            expect(result.events, isEmpty);
+            expect(local.isDirty, isFalse);
+            expect(entry.history, before);
+          }
+        });
+      },
+    );
+
+    test(
       'a spared revision over the size limit does not take the rest with it',
       () async {
         await withClock(fakeClock, () async {

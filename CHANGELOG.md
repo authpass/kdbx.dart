@@ -1,5 +1,8 @@
 ## Unreleased
 
+- Replaying a history revision that would immediately be pruned now
+  leaves the file clean and reports no change (#35). An unsaved edit
+  rescued into history still survives its first save.
 - A newer remote deletion no longer removes the only copy of an unsaved
   local edit, including one kept in history by an earlier merge. The merge
   reports a warning and sets `MergeDeletionRefused.keptUnsavedEdit`.

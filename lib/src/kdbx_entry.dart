@@ -1,7 +1,8 @@
 import 'dart:collection';
 import 'dart:typed_data';
 
-import 'package:collection/collection.dart' show IterableExtension;
+import 'package:collection/collection.dart'
+    show IterableExtension, ListEquality;
 import 'package:kdbx/src/crypto/protected_value.dart';
 import 'package:kdbx/src/internal/content_hash.dart';
 import 'package:kdbx/src/internal/extension_utils.dart';
@@ -394,7 +395,7 @@ class KdbxEntry extends KdbxObject {
         isHistoryEntry: true,
       )..file = file,
     );
-    _maintainHistory();
+    _maintainHistory(history);
   }
 
   /// Set on a revision the history limits must not reclaim.
@@ -458,8 +459,8 @@ class KdbxEntry extends KdbxObject {
   /// Drops the oldest revisions until this entry is inside the limits the
   /// database itself declares.
   ///
-  /// Returns whether it removed anything, because callers outside [modify]
-  /// have to mark the entry dirty themselves — see [merge].
+  /// For an edit, [revisions] is the live history. For a merge, it is the
+  /// proposed union, so pruning can happen before copying any revisions.
   ///
   /// Called from [_recordRevision] — so from every path that takes a
   /// revision, including the catch-up one a structural change defers — and
@@ -547,20 +548,18 @@ class KdbxEntry extends KdbxObject {
   /// the elements is bounded there and unbounded here. [KdbxMeta.create]
   /// writes 20 items and 10 MiB into every new file, but those are this
   /// package's own defaults, not KeePass's, which are 10 items and 6 MiB.
-  bool _maintainHistory() {
+  void _maintainHistory(List<KdbxEntry> revisions) {
     if (_isMerging) {
-      return false;
+      return;
     }
     final meta = file.body.meta;
-    var removedAny = false;
 
     final maxItems = meta.historyMaxItems.get();
     if (maxItems != null && maxItems >= 0) {
-      while (history.length > maxItems) {
-        if (_removeOldestHistoryEntry() == null) {
+      while (revisions.length > maxItems) {
+        if (_removeOldestHistoryEntry(revisions) == null) {
           break;
         }
-        removedAny = true;
       }
     }
 
@@ -570,21 +569,24 @@ class KdbxEntry extends KdbxObject {
       // because [_historySize] charges a shared attachment once: dropping one
       // revision changes what the rest cost. KeePass's `MaintainBackups`
       // re-sums the same way.
-      while (history.isNotEmpty && _historySize() > maxSize) {
+      while (revisions.isNotEmpty && _historySize(revisions) > maxSize) {
         // What is spared counts against the limit too, and when it alone is
         // over it nothing removable can bring the history under; removing
         // the rest anyway would only destroy revisions for nothing.
-        if (_historySize(exemptOnly: true) > maxSize) {
+        if (_historySize(revisions, exemptOnly: true) > maxSize) {
           break;
         }
-        if (_removeOldestHistoryEntry() == null) {
+        if (_removeOldestHistoryEntry(revisions) == null) {
           break;
         }
-        removedAny = true;
       }
     }
-    return removedAny;
   }
+
+  // Only local revisions are protected until our next save. A peer can
+  // supply a still-open file with its own pending edits.
+  bool _isExempt(KdbxEntry revision) =>
+      revision._exemptFromMaintenance && history.contains(revision);
 
   /// Removes and returns the revision modified longest ago.
   ///
@@ -610,20 +612,20 @@ class KdbxEntry extends KdbxObject {
   /// Returns null when there is nothing it may remove — [history] is empty,
   /// or everything left in it is [_exemptFromMaintenance]. Callers must stop
   /// on null rather than loop, since the limit then simply cannot be met.
-  KdbxEntry? _removeOldestHistoryEntry() {
+  KdbxEntry? _removeOldestHistoryEntry(List<KdbxEntry> revisions) {
     var oldestIndex = -1;
     DateTime? oldest;
-    for (var i = 0; i < history.length; i++) {
-      if (history[i]._exemptFromMaintenance) {
+    for (var i = 0; i < revisions.length; i++) {
+      if (_isExempt(revisions[i])) {
         continue;
       }
-      final candidate = _modifiedAtOrMinDate(history[i]);
+      final candidate = _modifiedAtOrMinDate(revisions[i]);
       if (oldest == null ||
           candidate.isBefore(oldest) ||
           (candidate == oldest &&
               compareContentHashes(
-                    history[i]._contentHash,
-                    history[oldestIndex]._contentHash,
+                    revisions[i]._contentHash,
+                    revisions[oldestIndex]._contentHash,
                   ) <
                   0)) {
         oldestIndex = i;
@@ -633,7 +635,7 @@ class KdbxEntry extends KdbxObject {
     if (oldestIndex < 0) {
       return null;
     }
-    return history.removeAt(oldestIndex);
+    return revisions.removeAt(oldestIndex);
   }
 
   /// A revision that records no modification time counts as the oldest there
@@ -681,7 +683,7 @@ class KdbxEntry extends KdbxObject {
   /// default will essentially never fire for an ordinary entry.
   ///
   /// With [exemptOnly], only the revisions [_exemptFromMaintenance] spares.
-  int _historySize({bool exemptOnly = false}) {
+  int _historySize(List<KdbxEntry> revisions, {bool exemptOnly = false}) {
     // Keyed by value rather than identity: an *inline* binary is rebuilt by
     // `KdbxEntry.read` for every snapshot, so identity would bill each
     // revision the full attachment again — the exact thing this avoids for
@@ -691,8 +693,8 @@ class KdbxEntry extends KdbxObject {
       hashCode: (binary) => binary.valueHashCode,
     )..addAll(_binaries.values);
     var size = 0;
-    for (final revision in history) {
-      if (exemptOnly && !revision._exemptFromMaintenance) {
+    for (final revision in revisions) {
+      if (exemptOnly && !_isExempt(revision)) {
         continue;
       }
       size += revision._approximateSize(counted);
@@ -1103,9 +1105,6 @@ class KdbxEntry extends KdbxObject {
     // revision means a data edit made since the last save: a move alone
     // leaves `_revisionPending` set, and so does adopting an earlier merge.
     final hadUnsavedEdit = isDirty && !_revisionPending;
-    // The revision holding the other copy's state, when ours was newer and
-    // we did not have theirs. Reported only after pruning, see the end.
-    KdbxEntry? theirStateKept;
     // Where the entry lives is decided from `locationChanged`, independently
     // of the data comparison below, so reconcile it in every case.
     mergeLocationChangedFrom(mergeContext, other);
@@ -1173,92 +1172,70 @@ class KdbxEntry extends KdbxObject {
       } finally {
         _isMerging = false;
       }
-    } else if (winner != null) {
-      _logger.finest('$this has outgoing changes.');
-      // We are newer. Check whether the state the other copy is in lives on
-      // in our history, and keep it if not.
-      //
-      // Their version, not ours: ours can never be in our own history,
-      // because a revision only ever holds a state we have already left, so
-      // looking for it always missed and this always appended. Harmless while
-      // history was unbounded — the same revision just piled up once per
-      // merge, see issue #21 — but pruning turns that into loss: when their
-      // state sits inside our own timeline rather than before all of it, the
-      // limit evicts our genuine revisions to make room for copies of theirs.
-      final theirLastModificationTime = other.times.lastModificationTime.get();
-      final historyEntry = _findHistoryEntry(history, other);
-      if (historyEntry == null) {
-        // it seems like we don't know about that state, so we have to add
-        // it to history.
-        mergeContext.trackChange(
-          this,
-          debug:
-              'keep the state the other copy is in '
-              '$theirLastModificationTime',
-        );
-        theirStateKept = other.cloneInto(parent!, toHistoryEntry: true);
-        internalBeforeMergeWrite();
-        history.add(theirStateKept);
-      }
-    } else {
-      _logger.finest('$this has no changes.');
     }
-    // copy missing history entries.
-    for (final otherHistoryEntry in other.history) {
-      final meHistoryEntry = _findHistoryEntry(history, otherHistoryEntry);
-      if (meHistoryEntry == null) {
-        mergeContext.trackChange(
-          this,
-          debug:
-              'merge in history '
-              '${otherHistoryEntry.times.lastModificationTime.get()}',
-        );
-        internalBeforeMergeWrite();
-        history.add(otherHistoryEntry.cloneInto(parent!, toHistoryEntry: true));
+
+    // Cloning a revision already dirties its destination file. Apply the
+    // limits to the union by reference first, so a peer can repeatedly
+    // offer a revision we cannot keep without triggering a save (#35).
+    List<KdbxEntry>? union;
+    void consider(KdbxEntry revision) {
+      if (_findHistoryEntry(union ?? history, revision) == null) {
+        (union ??= history.toList()).add(revision);
       }
     }
-    // Both histories are in by now, so the limit applies to their union and
-    // picks the newest of both sides by date. Pruning any earlier leaves the
-    // entry over the limit, because the loop above re-imports a pruned
-    // revision the other copy still holds.
-    if (history.length > historyLengthBefore) {
-      // Through [modifyStructural], because only the incoming-changes branch
-      // above goes through [modify] — the other two just append to [history],
-      // so the entry can still be clean here even though the merge changed
-      // its history. The change has to reach the file, but it must not stamp
-      // [times]: a newer local `lastModificationTime` would win the *next*
-      // merge against a remote that never changed again. That is the same
-      // reason [mergeLocationChangedFrom] uses it, and it also records no
-      // revision of its own, which pruning must not do either.
-      //
-      // It marks the entry dirty whether or not anything was pruned, which is
-      // correct and slightly wider than pruning: a merge that only imported
-      // revisions really did change this entry, and before this nothing in
-      // that path said so, so such a merge could be dropped unsaved.
-      if (modifyStructural(_maintainHistory)) {
-        // Tracked, or a merge whose only effect was dropping revisions
-        // reports no changes at all and the user is told nothing happened.
-        mergeContext.trackChange(
-          this,
-          debug: 'pruned history to declared limit',
-        );
-      }
+
+    if (winner != null && !winner.theirsWins) {
+      // Check their current state against our history too (#21).
+      consider(other);
     }
-    // Only now, and only if their state is still there. A state older than
-    // every revision the limit lets us keep is pruned again at once: most
-    // often it is one of our own past states, which we had and pruned, so
-    // the other copy is merely behind - and reporting that as a change we
-    // had never seen would repeat on every merge until that copy catches up.
-    // Either way it would be untrue to say their version was kept.
-    if (theirStateKept != null && history.contains(theirStateKept)) {
-      mergeContext.trackEvent(
-        MergeLocalVersionKept(
-          this,
+    other.history.forEach(consider);
+    if (union != null || history.length > historyLengthBefore) {
+      final revisions = union ?? history.toList();
+      _maintainHistory(revisions);
+      if (!const ListEquality<KdbxEntry>().equals(history, revisions)) {
+        _applyMergedHistory(
+          mergeContext,
+          revisions,
+          other,
           decidedByContent: winner?.decidedByContent ?? false,
-        ),
-      );
+        );
+      }
     }
     mergeContext.markAsMerged(this);
+  }
+
+  // A history-only change must reach disk without taking a revision of
+  // its own or changing which version wins the next merge.
+  void _applyMergedHistory(
+    MergeContext mergeContext,
+    List<KdbxEntry> revisions,
+    KdbxEntry other, {
+    required bool decidedByContent,
+  }) {
+    final local = history.toSet();
+    modifyStructural(() {
+      history.clear();
+      for (final revision in revisions) {
+        if (local.remove(revision)) {
+          history.add(revision);
+          continue;
+        }
+        history.add(revision.cloneInto(parent!, toHistoryEntry: true));
+        mergeContext.trackChange(
+          this,
+          debug:
+              'merge in history ${revision.times.lastModificationTime.get()}',
+        );
+        if (identical(revision, other)) {
+          mergeContext.trackEvent(
+            MergeLocalVersionKept(this, decidedByContent: decidedByContent),
+          );
+        }
+      }
+    });
+    if (local.isNotEmpty) {
+      mergeContext.trackChange(this, debug: 'pruned history to declared limit');
+    }
   }
 
   String? debugLabel() => label ?? _plainValue(KdbxKeyCommon.USER_NAME);
