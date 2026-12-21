@@ -353,6 +353,7 @@ class KdbxBody extends KdbxNode {
   Map<KdbxUuid, List<KdbxObject>> _createObjectIndexWithDuplicates() {
     final ret = <KdbxUuid, List<KdbxObject>>{};
     final seen = Set<KdbxObject>.identity();
+    final ancestors = <KdbxUuid>{};
     void visit(KdbxObject obj, KdbxGroup? parent) {
       final id = obj.uuidOrNull;
       if (id == null || id.uuid.isEmpty || id.isNil) {
@@ -362,9 +363,15 @@ class KdbxBody extends KdbxNode {
         throw KdbxMergeException('Invalid parent or repeated object', id);
       }
       if (obj is KdbxGroup) {
+        // Groups are marked as merged after their children. A nested copy
+        // would merge into its own ancestor before the duplicate is noticed.
+        if (!ancestors.add(id)) {
+          throw KdbxMergeException('Group shares an ancestor UUID', id);
+        }
         for (final child in [...obj.groups, ...obj.entries]) {
           visit(child, obj);
         }
+        ancestors.remove(id);
       }
       final objects = ret[id] ??= [];
       if (objects.isNotEmpty &&

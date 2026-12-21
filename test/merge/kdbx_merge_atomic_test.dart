@@ -223,6 +223,24 @@ void main() {
   );
 
   test(
+    'a group cannot reuse the UUID of an ancestor',
+    () async => withClock(time, () async {
+      final (local, remote) = await copies();
+      final root = remote.body.rootGroup;
+      final first = root.groups.first;
+      final nested = remote.createGroup(parent: first, name: 'nested');
+      for (final id in [root.uuid, first.uuid]) {
+        nested.forceSetUuid(id);
+        expect(
+          () => local.merge(remote),
+          throwsA(isA<KdbxMergeException>().having((e) => e.uuid, 'uuid', id)),
+        );
+        expect(local.isDirty, isFalse);
+      }
+    }),
+  );
+
+  test(
     'a root deletion cannot leave the root both live and deleted',
     () async => withClock(time, () async {
       final (local, remote) = await copies();
