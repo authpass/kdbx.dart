@@ -179,6 +179,154 @@ void main() {
     );
 
     test(
+      'keeps an earlier unsaved edit through save, replay and reverse merge',
+      () async => withClock(fakeClock, () async {
+        final (local, other) = await twoCopies();
+        final held = entryNamed(local, 'user')!;
+        setPassword(held, 'only copy');
+        final edited = held.times.lastModificationTime.get();
+        proceedSeconds(10);
+        other.deletePermanently(entryNamed(other, 'user')!);
+        final remote = await testUtil.saveAndRead(other);
+        final stale = await testUtil.saveAndRead(remote);
+        proceedSeconds(30);
+
+        final result = local.merge(remote);
+        expect(entryNamed(local, 'user'), same(held));
+        expect(held.isRemovedByMerge, isFalse);
+        expect(held.times.lastModificationTime.get(), edited);
+        expect(held.history, hasLength(1));
+        expect(local.body.deletedObjects, isEmpty);
+        expect(result.incomingDeletedObjects, isEmpty);
+        final refusal = result.events.whereType<MergeDeletionRefused>().single;
+        expect(refusal.object, same(held));
+        expect(refusal.keptUnsavedEdit, isTrue);
+        expect(result.warnings, hasLength(1));
+        expect(local.isDirty, isTrue);
+
+        final saved = await testUtil.saveAndRead(local);
+        expect(saved.merge(stale).totalChanges(), 0);
+        expect(saved.isDirty, isFalse);
+        remote.merge(saved);
+        final synced = await testUtil.saveAndRead(remote);
+        expectConverged(saved, synced);
+        for (final file in [saved, synced]) {
+          expect(
+            entryNamed(
+              file,
+              'user',
+            )?.getString(KdbxKeyCommon.PASSWORD)?.getText(),
+            'only copy',
+          );
+        }
+
+        // A later deliberate deletion must still work.
+        synced.deletePermanently(entryNamed(synced, 'user')!);
+        saved.merge(await testUtil.saveAndRead(synced));
+        expect(entryNamed(saved, 'user'), isNull);
+      }),
+    );
+
+    test(
+      'keeps an unsaved change to entry custom data alone',
+      () async => withClock(fakeClock, () async {
+        final (local, other) = await twoCopies();
+        final held = entryNamed(local, 'user')!;
+        held.customData['plugin'] = 'unsaved';
+        expect(local.isDirty, isTrue);
+        proceedSeconds(10);
+        other.deletePermanently(entryNamed(other, 'user')!);
+
+        final result = local.merge(await testUtil.saveAndRead(other));
+        expect(entryNamed(local, 'user'), same(held));
+        final refusal = result.events.whereType<MergeDeletionRefused>().single;
+        expect(refusal.keptUnsavedEdit, isTrue);
+        expect(held.history.single.customData['plugin'], isNull);
+        final saved = await testUtil.saveAndRead(local);
+        final entry = entryNamed(saved, 'user')!;
+        expect(entry.customData['plugin'], 'unsaved');
+        entry.customData['plugin'] = 'unsaved';
+        expect(saved.isDirty, isFalse);
+      }),
+    );
+
+    test(
+      'keeps a pending history rescue inside a deleted group',
+      () async => withClock(fakeClock, () async {
+        final (local, other) = await twoCopies();
+        final third = await testUtil.saveAndRead(other);
+        final held = entryNamed(local, 'first')!;
+        setPassword(held, 'unsaved');
+        proceedSeconds(10);
+        setPassword(entryNamed(other, 'first')!, 'newer');
+        local.merge(await testUtil.saveAndRead(other));
+        proceedSeconds(10);
+        third.deletePermanently(groupNamed(third, 'group')!);
+        final remote = await testUtil.saveAndRead(third);
+
+        local.merge(remote);
+        expect(entryNamed(local, 'first'), same(held));
+        expect(entryNamed(local, 'second'), isNull);
+        final saved = await testUtil.saveAndRead(local);
+        remote.merge(saved);
+        expectConverged(saved, remote);
+        for (final file in [saved, remote]) {
+          final entry = entryNamed(file, 'first')!;
+          expect(entry.parent?.name.get(), 'group');
+          expect(
+            entry.history.map(
+              (e) => e.getString(KdbxKeyCommon.PASSWORD)?.getText(),
+            ),
+            contains('unsaved'),
+          );
+        }
+      }),
+    );
+
+    test(
+      'keeps an unsaved group name but removes its unchanged children',
+      () async => withClock(fakeClock, () async {
+        final (local, other) = await twoCopies();
+        final group = groupNamed(local, 'group')!;
+        group.name.set('renamed');
+        proceedSeconds(10);
+        other.deletePermanently(groupNamed(other, 'group')!);
+        local.merge(await testUtil.saveAndRead(other));
+        expect(groupNamed(local, 'renamed'), same(group));
+        expect(group.entries, isEmpty);
+        final saved = await testUtil.saveAndRead(local);
+        expect(groupNamed(saved, 'renamed')?.uuid, group.uuid);
+        expect(saved.merge(other).totalChanges(), 0);
+      }),
+    );
+
+    test(
+      'adopting a saved remote edit is not an unsaved local edit',
+      () async => withClock(fakeClock, () async {
+        final (local, other) = await twoCopies();
+        setPassword(entryNamed(other, 'user')!, 'remote');
+        local.merge(await testUtil.saveAndRead(other));
+        expect(entryNamed(local, 'user')!.isDirty, isTrue);
+        proceedSeconds(10);
+        other.deletePermanently(entryNamed(other, 'user')!);
+        local.merge(await testUtil.saveAndRead(other));
+        expect(entryNamed(local, 'user'), isNull);
+      }),
+    );
+
+    test(
+      'a move alone does not protect an entry from a later deletion',
+      () async => withClock(fakeClock, () async {
+        final (local, other) = await twoCopies();
+        local.move(entryNamed(local, 'user')!, groupNamed(local, 'group')!);
+        proceedSeconds(10);
+        other.deletePermanently(entryNamed(other, 'user')!);
+        local.merge(await testUtil.saveAndRead(other));
+        expect(entryNamed(local, 'user'), isNull);
+      }),
+    );
+
+    test(
       'wins against an earlier edit on the other side',
       () async => await withClock(fakeClock, () async {
         final (a, b) = await twoCopies();

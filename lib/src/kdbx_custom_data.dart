@@ -1,6 +1,7 @@
 import 'package:kdbx/src/internal/extension_utils.dart';
 import 'package:kdbx/src/kdbx_object.dart';
 import 'package:kdbx/src/kdbx_xml.dart';
+import 'package:meta/meta.dart';
 import 'package:xml/xml.dart' as xml;
 
 class KdbxCustomData extends KdbxNode {
@@ -19,6 +20,21 @@ class KdbxCustomData extends KdbxNode {
   static const String TAG_NAME = KdbxXml.NODE_CUSTOM_DATA;
 
   final Map<String, String> _data;
+
+  // An entry owns its custom data, so an edit must snapshot the old entry
+  // and mark it dirty. Metadata tracks custom data separately. Merge uses
+  // overwriteFrom inside the entry's own change and bypasses this hook.
+  @internal
+  KdbxObject? entry;
+
+  @override
+  T modify<T>(T Function() modify) {
+    final owner = entry;
+    if (owner == null) {
+      return super.modify(modify);
+    }
+    return owner.modify(() => super.modify(modify));
+  }
 
   Iterable<MapEntry<String, String>> get entries => _data.entries;
 
