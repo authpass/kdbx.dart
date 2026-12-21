@@ -1,5 +1,11 @@
 ## Unreleased
 
+- A failed merge now rolls back changes to the open file, including its
+  unsaved state, and sends no change notifications (#27). Merge checks
+  parent links and accounts for the live UUIDs from both inputs. It throws
+  `KdbxMergeException` if an object would disappear without a deletion
+  record, remain both live and deleted, or share a live UUID. This includes
+  unresolved duplicates already present in the receiving file.
 - Fixed a merge that could lose entire groups when two devices moved them
   into one another (#25). The merge keeps newer moves and places the group
   with the oldest disputed move at the root, reporting a warning. A tie is

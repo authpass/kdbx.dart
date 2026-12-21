@@ -4,6 +4,18 @@ class KdbxException implements Exception {}
 
 class KdbxInvalidKeyException implements KdbxException {}
 
+/// A merge could not account for an object or produced an invalid tree.
+/// The receiving file retains its state from before the merge.
+class KdbxMergeException implements KdbxException {
+  KdbxMergeException(this.message, this.uuid);
+
+  final String message;
+  final KdbxUuid? uuid;
+
+  @override
+  String toString() => 'KdbxMergeException($message, uuid: $uuid)';
+}
+
 /// Thrown when a [TransformedKeyCredentials] is used against a file whose KDF
 /// parameters have changed since the key was derived — i.e. the file was saved
 /// in the meantime and [KdbxHeader.generateSalts] rotated the salt.

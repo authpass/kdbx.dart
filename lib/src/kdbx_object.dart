@@ -80,8 +80,12 @@ mixin Changeable<T> {
       _isInModify = false;
       onAfterModify();
       onAfterAnyModify();
-      _controller.add(ChangeEvent(object: this as T, isDirty: isDirty));
+      _announceChange();
     }
+  }
+
+  void _announceChange() {
+    _controller.add(ChangeEvent(object: this as T, isDirty: isDirty));
   }
 
   bool clean(TimeSequence savedAt) {
@@ -95,7 +99,7 @@ mixin Changeable<T> {
       return false;
     }
     _isDirty = null;
-    _controller.add(ChangeEvent(object: this as T, isDirty: isDirty));
+    _announceChange();
     return true;
   }
 
@@ -106,12 +110,100 @@ abstract class KdbxNodeContext implements KdbxNode {
   KdbxReadWriteContext get ctx;
 }
 
+/// A synchronous merge must preserve the identity of open entries and
+/// groups. Watch the original nodes, saving their state on first write.
+/// New nodes only become reachable through the collections we restore.
+@internal
+class MergeJournal {
+  final _undo = Map<KdbxNode, void Function()>.identity();
+  final _xml = Map<XmlElement, List<XmlNode>>.identity();
+  final _notifications = <KdbxNode>[];
+
+  T run<T>(List<KdbxNode> nodes, T Function() merge) {
+    if (nodes.any((node) => node._journal != null)) {
+      throw StateError('A merge is already in progress.');
+    }
+    for (final node in nodes) {
+      node._journal = this;
+    }
+    final T result;
+    try {
+      result = merge();
+    } catch (_) {
+      for (final restore in _undo.values.toList().reversed) {
+        restore();
+      }
+      // Reattach the original nodes, including Times and protected values.
+      // A deep copy would lose the references held by their wrappers.
+      for (final entry in _xml.entries) {
+        entry.key.children
+          ..clear()
+          ..addAll(entry.value);
+      }
+      rethrow;
+    } finally {
+      for (final node in nodes) {
+        node._journal = null;
+      }
+    }
+    for (final node in _notifications) {
+      node._announceChange();
+    }
+    return result;
+  }
+
+  void _saveChildren(XmlElement element) {
+    _xml.putIfAbsent(element, () => element.children.toList());
+  }
+}
+
 abstract class KdbxNode with Changeable<KdbxNode> {
   KdbxNode.create(String nodeName) : node = XmlElement(XmlName(nodeName)) {
     _isDirty = TimeSequence.now();
   }
 
   KdbxNode.read(this.node);
+
+  MergeJournal? _journal;
+
+  @override
+  void _announceChange() {
+    final journal = _journal;
+    if (journal == null) {
+      super._announceChange();
+    } else {
+      journal._notifications.add(this);
+    }
+  }
+
+  @override
+  T modify<T>(T Function() modify) {
+    internalBeforeMergeWrite();
+    return super.modify(modify);
+  }
+
+  /// Also called before a merge writes outside [modify], e.g. to history.
+  @internal
+  void internalBeforeMergeWrite() {
+    _journal?._undo.putIfAbsent(this, captureMergeState);
+  }
+
+  @internal
+  void internalBeforeXmlWrite(XmlElement element) {
+    _journal?._saveChildren(element);
+  }
+
+  @protected
+  @mustCallSuper
+  void Function() captureMergeState() {
+    final dirty = _isDirty;
+    final modifying = _isInModify;
+    internalBeforeXmlWrite(node);
+    return () {
+      _isDirty = dirty;
+      _isInModify = modifying;
+    };
+  }
 
   /// XML Node used while reading this KdbxNode.
   /// Must NOT be modified. Only copies which are obtained through [toXml].
@@ -256,6 +348,22 @@ abstract class KdbxObject extends KdbxNode {
   KdbxGroup? get parent => _parent;
 
   KdbxGroup? _parent;
+
+  @override
+  void Function() captureMergeState() {
+    final restore = super.captureMergeState();
+    final parent = _parent;
+    final removed = _removedByMerge;
+    final edited = _hasLocalEdit;
+    final replaced = _replacedVersionTime;
+    return () {
+      restore();
+      _parent = parent;
+      _removedByMerge = removed;
+      _hasLocalEdit = edited;
+      _replacedVersionTime = replaced;
+    };
+  }
 
   late final UuidNode previousParentGroup = UuidNode(
     this,

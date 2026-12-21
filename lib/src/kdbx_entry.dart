@@ -313,6 +313,28 @@ class KdbxEntry extends KdbxObject {
   bool _revisionPending = false;
 
   @override
+  void Function() captureMergeState() {
+    final restore = super.captureMergeState();
+    final strings = Map.of(_strings);
+    final binaries = Map.of(_binaries);
+    final revisions = history.toList();
+    final pending = _revisionPending;
+    return () {
+      restore();
+      _strings
+        ..clear()
+        ..addAll(strings);
+      _binaries
+        ..clear()
+        ..addAll(binaries);
+      history
+        ..clear()
+        ..addAll(revisions);
+      _revisionPending = pending;
+    };
+  }
+
+  @override
   RET modify<RET>(RET Function() modify) {
     // before the revision below, which a refused change must not leave.
     checkNotRemovedByMerge();
@@ -362,6 +384,7 @@ class KdbxEntry extends KdbxObject {
   }
 
   void _recordRevision() {
+    internalBeforeMergeWrite();
     _revisionPending = false;
     history.add(
       KdbxEntry.read(
@@ -1167,6 +1190,7 @@ class KdbxEntry extends KdbxObject {
               '$theirLastModificationTime',
         );
         theirStateKept = other.cloneInto(parent!, toHistoryEntry: true);
+        internalBeforeMergeWrite();
         history.add(theirStateKept);
       }
     } else {
@@ -1182,6 +1206,7 @@ class KdbxEntry extends KdbxObject {
               'merge in history '
               '${otherHistoryEntry.times.lastModificationTime.get()}',
         );
+        internalBeforeMergeWrite();
         history.add(otherHistoryEntry.cloneInto(parent!, toHistoryEntry: true));
       }
     }

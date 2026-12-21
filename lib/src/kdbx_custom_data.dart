@@ -56,7 +56,20 @@ class KdbxCustomData extends KdbxNode {
     }
   }
 
+  @override
+  void Function() captureMergeState() {
+    final restore = super.captureMergeState();
+    final data = Map.of(_data);
+    return () {
+      restore();
+      _data
+        ..clear()
+        ..addAll(data);
+    };
+  }
+
   void overwriteFrom(KdbxCustomData other) {
+    internalBeforeMergeWrite();
     _data.clear();
     _data.addAll(other._data);
   }

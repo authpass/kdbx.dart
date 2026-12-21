@@ -72,6 +72,22 @@ class KdbxGroup extends KdbxObject {
   List<KdbxEntry> get entries => List.unmodifiable(_entries);
   final List<KdbxEntry> _entries = [];
 
+  @override
+  void Function() captureMergeState() {
+    final restore = super.captureMergeState();
+    final groups = _groups.toList();
+    final entries = _entries.toList();
+    return () {
+      restore();
+      _groups
+        ..clear()
+        ..addAll(groups);
+      _entries
+        ..clear()
+        ..addAll(entries);
+    };
+  }
+
   void addEntry(KdbxEntry entry) {
     if (entry.parent != this) {
       throw StateError(
