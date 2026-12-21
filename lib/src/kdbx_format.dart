@@ -690,7 +690,8 @@ class KdbxBody extends KdbxNode {
   ///
   /// An object with a record stays when the record is not newer than its
   /// last change, its data or its location (see
-  /// [MergeContext.isDeletedAfterLastChange]) - and a group also stays when
+  /// [MergeContext.isDeletedAfterLastChange]), or it holds unsaved local
+  /// data that would otherwise be lost. A group also stays when
   /// anything inside it does. That is how an entry created in a group, or
   /// moved into it, after another device deleted the group survives: the
   /// device that deleted it never knew of the entry, so it recorded no
@@ -733,8 +734,25 @@ class KdbxBody extends KdbxNode {
     if (record == null) {
       return true;
     }
-    if (anythingInsideStays ||
-        !mergeContext.isDeletedAfterLastChange(record, object)) {
+    final newerDeletion = mergeContext.isDeletedAfterLastChange(record, object);
+    if (newerDeletion && object.hasUnsavedLocalData) {
+      // Treat the rescue as a restore. After saving, the edit will no
+      // longer be unsaved, so the same deletion must lose by time alone.
+      // Leave the actual edit time intact for comparison with other edits.
+      final restoredAt = KdbxTimes.secondAfter(
+        record.deletionTime.get() ?? DateTimeUtcNode.minDate,
+      );
+      object.modifyStructural(
+        () => object.times.locationChanged.set(restoredAt),
+      );
+      mergeContext.trackChange(object, node: 'LocationChanged');
+      mergeContext.trackWarning(
+        'Kept ${object.uuid} because a remote deletion would discard unsaved data.',
+      );
+      _keepDespiteRecord(mergeContext, object, keptUnsavedEdit: true);
+      return true;
+    }
+    if (anythingInsideStays || !newerDeletion) {
       _keepDespiteRecord(mergeContext, object);
       return true;
     }
@@ -771,13 +789,16 @@ class KdbxBody extends KdbxNode {
   }
 
   /// Drops the deletion record of [object], which stays.
-  void _keepDespiteRecord(MergeContext mergeContext, KdbxObject object) {
+  void _keepDespiteRecord(
+    MergeContext mergeContext,
+    KdbxObject object, {
+    bool keptUnsavedEdit = false,
+  }) {
     final uuid = object.uuid;
     final record = mergeContext.deletedObjects.remove(uuid);
     if (mergeContext.incomingDeletedObjects.remove(uuid) != null) {
-      // a record the other file had and we have not taken over after all:
-      // this file does not change, but the user may want to know why the
-      // object is still here.
+      // The record is not being taken over. Report the refusal even
+      // when the object needed no change to survive the deletion.
       ctx.removeDeletedObject(uuid);
       // Not for an object copied in by this merge: then the other file held
       // it live and deleted at once, and refused nothing of ours. That is
@@ -788,6 +809,7 @@ class KdbxBody extends KdbxNode {
           MergeDeletionRefused(
             object,
             deletionTime: record?.deletionTime.get(),
+            keptUnsavedEdit: keptUnsavedEdit,
           ),
         );
       }

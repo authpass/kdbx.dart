@@ -438,6 +438,12 @@ abstract class KdbxObject extends KdbxNode {
   /// took over. See [_replacedVersionTime].
   bool _hasLocalEdit;
 
+  /// Losing this object would discard work that has never been saved.
+  /// A move, a change to the children or a merge can dirty it without
+  /// changing its own data.
+  @internal
+  bool get hasUnsavedLocalData => _hasLocalEdit;
+
   /// Whether anything other than this program's memory holds this object:
   /// it was read from a file, or a save of it completed, or a merge copied it
   /// in from another file.

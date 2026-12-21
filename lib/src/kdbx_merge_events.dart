@@ -146,8 +146,8 @@ final class MergeObjectDeleted extends MergeEvent {
   final DateTime? deletionTime;
 }
 
-/// The other file had deleted an entry or group, but it changed here after
-/// that - its data, or where it is - so it was kept.
+/// The other file had deleted an entry or group, but it was kept because
+/// of a later change, a tie or unsaved local data.
 ///
 /// For a group the change can also be inside it: a group stays while it
 /// holds anything that stays, such as an entry created in it here, which the
@@ -157,7 +157,14 @@ final class MergeObjectDeleted extends MergeEvent {
 /// in turn, which brings the object back there too: this file keeps no
 /// record of the deletion, so it has nothing to remember the refusal by.
 final class MergeDeletionRefused extends MergeEvent {
-  const MergeDeletionRefused(super.object, {required this.deletionTime});
+  const MergeDeletionRefused(
+    super.object, {
+    required this.deletionTime,
+    this.keptUnsavedEdit = false,
+  });
+
+  /// A newer deletion was refused to preserve an unsaved edit or revision.
+  final bool keptUnsavedEdit;
 
   /// When the other file deleted it.
   final DateTime? deletionTime;

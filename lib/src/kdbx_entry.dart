@@ -436,6 +436,13 @@ class KdbxEntry extends KdbxObject {
   /// instead, and they keep none of their own history.
   bool _exemptFromMaintenance = false;
 
+  // An earlier merge or duplicate repair can leave the only copy of a
+  // local edit in history until the next successful save.
+  @override
+  bool get hasUnsavedLocalData =>
+      super.hasUnsavedLocalData ||
+      history.any((revision) => revision._exemptFromMaintenance);
+
   /// Set only while [merge] is copying incoming changes in, so that the
   /// revision that takes does not prune before both histories have been
   /// brought together. [merge] prunes once at the end instead.
