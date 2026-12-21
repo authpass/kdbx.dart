@@ -552,22 +552,22 @@ class KdbxBody extends KdbxNode {
       }
     }
 
-    // sync binaries
-    for (final binary in other.ctx.binariesIterable) {
-      if (ctx.findBinaryByValue(binary) == null) {
-        ctx.addBinary(binary);
-        mergeContext.trackChange(
-          this,
-          debug: 'adding new binary ${binary.value.length}',
-        );
-      }
-    }
+    // Entry copies already resolve attachments by value and append missing
+    // ones to the pool. Importing the whole pool here would bring back
+    // attachments of pruned revisions on every sync after a save (#35).
+    final previousBinaryCount = ctx._binaries.length;
     meta.merge(other.meta);
     rootGroup.merge(mergeContext, other.rootGroup);
     mergeContext._applyGroupMoves(rootGroup);
     _applyDeletions(mergeContext, rootGroup);
     _keepRevived(mergeContext, revived, droppedHere: droppedHere);
     _validateMerge(localObjects.keys.followedBy(incomingObjects.keys));
+    for (final binary in ctx._binaries.skip(previousBinaryCount)) {
+      mergeContext.trackChange(
+        this,
+        debug: 'adding new binary ${binary.value.length}',
+      );
+    }
 
     _logger.info('Finished merging:\n${mergeContext.debugChanges()}');
     _logger.info(

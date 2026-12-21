@@ -559,6 +559,45 @@ void main() {
     );
 
     test(
+      'a discarded revision does not import its attachment (#35)',
+      () async => withClock(fakeClock, () async {
+        final (base, _) = await fileWithCleanEntry();
+        base.body.meta.historyMaxItems.set(0);
+        final a = await testUtil.saveAndRead(base);
+        final b = await testUtil.saveAndRead(base);
+        now = now.add(const Duration(seconds: 1));
+        final bytes = Uint8List.fromList([1, 2, 3]);
+        a.body.rootGroup.entries.single.createBinary(
+          isProtected: false,
+          name: 'local.txt',
+          bytes: bytes,
+        );
+        await editAndSave(b, b.body.rootGroup.entries.single, 'remote');
+        a.merge(b);
+        final saved = await testUtil.saveAndRead(a);
+        final rescued = saved.body.rootGroup.entries.single.history.single;
+        expect(rescued.binaryEntries.single.value.value, bytes);
+
+        expect(b.merge(saved).totalChanges(), 0);
+        expect(b.ctx.binariesIterable, isEmpty);
+        expect(b.isDirty, isFalse);
+        final reopened = await testUtil.saveAndRead(b);
+        expect(reopened.merge(saved).totalChanges(), 0);
+        expect(reopened.ctx.binariesIterable, isEmpty);
+
+        // A peer that keeps the revision must still import its bytes.
+        reopened.body.meta.historyMaxItems.set(1);
+        await reopened.save();
+        expect(reopened.merge(saved).totalChanges(), 2);
+        final kept = await testUtil.saveAndRead(reopened);
+        final revision = kept.body.rootGroup.entries.single.history.single;
+        expect(revision.binaryEntries.single.value.value, bytes);
+        expect(kept.merge(saved).totalChanges(), 0);
+        expect(kept.isDirty, isFalse);
+      }),
+    );
+
+    test(
       'a stale version outside the count or size limit is a no-op',
       () async {
         await withClock(fakeClock, () async {
