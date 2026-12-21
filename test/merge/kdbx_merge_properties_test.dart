@@ -139,7 +139,7 @@ class _Scenario {
     }
 
     // Move a populated subtree between stable parents. Opposing moves
-    // that can form cycles are covered separately in merge_validation.dart.
+    // that can form cycles are covered in kdbx_merge_regression_test.dart.
     tick();
     final mover = replicas[random.nextInt(replicas.length)];
     mover.move(

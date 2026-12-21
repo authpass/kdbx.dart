@@ -1,5 +1,16 @@
 ## Unreleased
 
+- Fixed a merge that could lose entire groups when two devices moved them
+  into one another (#25). The merge keeps newer moves and places the group
+  with the oldest disputed move at the root, reporting a warning. A tie is
+  broken by group UUID. Moving or restoring a group into itself or one of
+  its descendants now throws `ArgumentError` before changing the tree.
+- When two devices move the same entry or group in the same second, both
+  now choose the same parent. The root wins a tie, then the parent with
+  the lexicographically greater base64 UUID.
+- Merge now preserves additional XML elements such as KeePass AutoType,
+  group tags and group custom data when importing or updating an object
+  and copying entry history (#26).
 - Fix: a change to the database settings (`KdbxMeta`) - its name,
   description, default user name, recycle bin, history limits, custom data
   and custom icons, and the credentials - never made the file dirty. A

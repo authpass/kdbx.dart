@@ -458,6 +458,7 @@ class KdbxBody extends KdbxNode {
     }
     meta.merge(other.meta);
     rootGroup.merge(mergeContext, other.rootGroup);
+    mergeContext._applyGroupMoves(rootGroup);
     _applyDeletions(mergeContext, rootGroup);
     _keepRevived(mergeContext, revived, droppedHere: droppedHere);
 
@@ -823,6 +824,72 @@ class MergeContext implements OverwriteContext {
   final Map<KdbxUuid, List<KdbxObject>> duplicateObjects;
   final Map<KdbxUuid, KdbxObject> merged = {};
 
+  /// Preferred locations for groups whose parents disagree. These are all
+  /// objects in the receiving file, including newly imported parents.
+  @internal
+  final groupMoves = <KdbxGroup, ({KdbxGroup parent, DateTime time})>{};
+
+  void _applyGroupMoves(KdbxGroup root) {
+    // Follow the proposed parent links before changing the tree. Each
+    // cycle must include a disputed link since both inputs were trees.
+    // Keep the newer moves and place the oldest disputed group at the
+    // root. A shared link may be much older, but neither side moved it.
+    final visited = <KdbxGroup>{};
+    for (final start in groupMoves.keys) {
+      final path = <KdbxGroup>{};
+      KdbxGroup? group = start;
+      while (group != null && !visited.contains(group)) {
+        if (!path.add(group)) {
+          final cycle = path.skipWhile((g) => g != group);
+          final oldest = cycle.where(groupMoves.containsKey).reduce((a, b) {
+            final order = groupMoves[a]!.time.compareTo(groupMoves[b]!.time);
+            if (order != 0) {
+              return order < 0 ? a : b;
+            }
+            return a.uuid.uuid.compareTo(b.uuid.uuid) < 0 ? a : b;
+          });
+          groupMoves[oldest] = (parent: root, time: groupMoves[oldest]!.time);
+          trackWarning(
+            'Conflicting group moves: kept ${oldest.uuid} at the root.',
+          );
+          break;
+        }
+        group = groupMoves[group]?.parent ?? group.parent;
+      }
+      visited.addAll(path);
+    }
+
+    // Place ancestors first. A valid final tree can still require moving
+    // a descendant out of the way before moving its old parent under it.
+    visited.clear();
+    void place(KdbxGroup group) {
+      if (group == root || !visited.add(group)) {
+        return;
+      }
+      final move = groupMoves[group];
+      final from = group.parent!;
+      final to = move?.parent ?? from;
+      place(to);
+      if (move == null) {
+        return;
+      }
+      if (from != to) {
+        group.file.move(group, to);
+        group.times.locationChanged.set(move.time);
+        trackChange(group, debug: 'moved to another group');
+        trackEvent(MergeObjectMoved(group, from: from, to: to));
+      } else if (move.time != group.times.locationChanged.get()) {
+        group.modifyStructural(
+          () => group.times.locationChanged.set(move.time),
+        );
+        trackChange(group, node: 'LocationChanged');
+      }
+    }
+
+    groupMoves.keys.forEach(place);
+    groupMoves.clear();
+  }
+
   /// The objects this merge copied in from the other file.
   @internal
   final Set<KdbxObject> importedObjects = Set.identity();
@@ -846,7 +913,7 @@ class MergeContext implements OverwriteContext {
   /// Exactly when `KdbxBody._applyDeletions` would remove it: its record is
   /// newer than its last change, and - for a group - nothing would end up
   /// inside it that stays. Something this file also has stays where it is
-  /// here unless the other file moved it into the group later, see
+  /// here unless the other file wins the location comparison, see
   /// `KdbxGroup._mergeSubObjects`: a group the other file would move
   /// something into is copied in, and the verdict afterwards decides. One
   /// that only still holds what we moved out of it before deleting it is
@@ -862,7 +929,7 @@ class MergeContext implements OverwriteContext {
       for (final child in [...incoming.groups, ...incoming.entries]) {
         final local = objectIndex[child.uuid];
         if (local != null) {
-          if (child.wasMovedAfter(local)) {
+          if (child.winsLocationOver(local)) {
             return false;
           }
         } else if (!wouldOnlyBeRemoved(child)) {

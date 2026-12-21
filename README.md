@@ -84,11 +84,9 @@ The generator advances the clock between operations and moves a subgroup
 between stable parents. Where all three devices change the same entry,
 permanent deletion comes last so the expected history is unambiguous.
 
-Three unresolved cases run separately with
-`dart test test/merge/merge_validation.dart` or the workflow's optional
-regression check. Crossed group moves (#25), simultaneous moves to different
-groups and importing KeePass AutoType (#26) currently fail. Move each test
-into a `_test.dart` file when its fix lands.
+The default suite also covers crossed group moves (#25), simultaneous
+moves to different groups and KeePass AutoType (#26). To run just these
+regressions use `dart test test/merge/kdbx_merge_regression_test.dart`.
 
 # Argon2 support
 

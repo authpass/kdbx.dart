@@ -122,9 +122,11 @@ class KdbxGroup extends KdbxObject {
   void merge(MergeContext mergeContext, KdbxGroup other) {
     assertSameUuid(other, 'merge');
 
-    // Where the group lives is decided from `locationChanged`, independently
-    // of the data comparison below, so reconcile it in every case.
-    mergeLocationChangedFrom(mergeContext, other);
+    // For a disputed parent the move and its time are applied together
+    // after all groups have been visited.
+    if (!mergeContext.groupMoves.containsKey(this)) {
+      mergeLocationChangedFrom(mergeContext, other);
+    }
     final theirsIsNewer = other.wasModifiedAfter(this);
     // Changed in the same second on both sides: neither is newer, so the
     // content decides, the same way on every device. A group has no history
@@ -228,8 +230,17 @@ class KdbxGroup extends KdbxObject {
           mergeContext.trackEvent(MergeObjectAdded(newMeObject));
           newMeObject.merge(mergeContext, otherObj);
         } else {
-          // item was moved.
-          if (otherObj.wasMovedAfter(movedObj)) {
+          if (movedObj is KdbxGroup) {
+            // Even the moves we keep locally can be part of a cycle.
+            final incoming = otherObj.winsLocationOver(movedObj);
+            mergeContext.groupMoves[movedObj] = (
+              parent: incoming ? this : movedObj.parent!,
+              time:
+                  (incoming ? otherObj : movedObj).times.locationChanged
+                      .get() ??
+                  DateTimeUtcNode.minDate,
+            );
+          } else if (otherObj.winsLocationOver(movedObj)) {
             // item was moved in the other file, so we have to move it here.
             // every object in the index is in the tree, so it has a parent -
             // and `file.move` would refuse an object without one anyway.
@@ -240,7 +251,7 @@ class KdbxGroup extends KdbxObject {
             // its time, so that a third copy with an even newer move still
             // wins the next merge.
             movedObj.times.locationChanged.set(
-              otherObj.times.locationChanged.get(),
+              otherObj.times.locationChanged.get() ?? DateTimeUtcNode.minDate,
             );
             mergeContext.trackChange(movedObj, debug: 'moved to another group');
             mergeContext.trackEvent(
@@ -297,7 +308,8 @@ class KdbxGroup extends KdbxObject {
   /// two versions from the same second. See `ContentHashBuilder`.
   Uint8List get _contentHash {
     final builder = ContentHashBuilder()..addString('group');
-    for (final node in _overwriteNodes) {
+    final fields = _overwriteNodes;
+    for (final node in fields) {
       // View state is not content: KeePass expands and collapses a group
       // without changing its modification time, so a group differing only
       // in that would be a same-second conflict, and one device's choice
@@ -310,6 +322,9 @@ class KdbxGroup extends KdbxObject {
         ..addString(node.name)
         ..addString(node.contentText);
     }
+    for (final element in additionalXml(fields)) {
+      builder.addString(element.toXmlString());
+    }
     times.addContentTo(builder);
     return builder.build();
   }
@@ -320,7 +335,12 @@ class KdbxGroup extends KdbxObject {
     bool copyLocationChanged = true,
   }) {
     assertSameUuid(other, 'overwrite');
-    overwriteSubNodesFrom(mergeContext, _overwriteNodes, other._overwriteNodes);
+    overwriteSubNodesFrom(
+      mergeContext,
+      other,
+      _overwriteNodes,
+      other._overwriteNodes,
+    );
     // we should probably check that [lastTopVisibleEntry] is still a
     // valid reference?
     times.overwriteFrom(

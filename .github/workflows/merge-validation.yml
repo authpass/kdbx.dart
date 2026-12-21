@@ -13,10 +13,6 @@ on:
         type: string
         default: '100'
         required: true
-      known_failures:
-        description: Also run the regression tests for unresolved merge bugs
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -34,6 +30,5 @@ jobs:
           MERGE_SEED: ${{ inputs.seed }}
           MERGE_CASES: ${{ inputs.cases }}
         run: dart test -r expanded test/merge/kdbx_merge_properties_test.dart
-      - name: Check unresolved regressions
-        if: inputs.known_failures
-        run: dart test -r expanded test/merge/merge_validation.dart
+      - name: Check group moves and XML preservation
+        run: dart test -r expanded test/merge/kdbx_merge_regression_test.dart
