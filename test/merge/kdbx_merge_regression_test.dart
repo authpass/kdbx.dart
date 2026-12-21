@@ -49,6 +49,33 @@ void main() {
     expect(a.body.deletedObjects, hasLength(records));
   });
 
+  test('refuses a stale destination before detaching or restoring', () async {
+    final (local, remote) = await copies();
+    final stale = named(local, 'A');
+    final deleted = stale.entries.single;
+    final root = local.body.rootGroup;
+    final live = root.entries.single;
+    final movedAt = live.times.locationChanged.get();
+    remote.deletePermanently(named(remote, 'A'));
+    local.merge(await util.saveAndRead(remote));
+    await local.save();
+    expect(stale.isRemovedByMerge, isTrue);
+    final refused = throwsA(isA<KdbxObjectRemovedException>());
+
+    expect(() => local.move(live, stale), refused);
+    expect(root.entries.single, same(live));
+    expect(live.parent, same(root));
+    expect(live.times.locationChanged.get(), movedAt);
+    expect(() => local.restore(deleted, into: stale), refused);
+    expect(deleted.parent, isNull);
+    expect(deleted.isRemovedByMerge, isTrue);
+    expect(
+      local.body.deletedObjects.map((d) => d.uuid),
+      contains(deleted.uuid),
+    );
+    expect(local.isDirty, isFalse);
+  });
+
   test('crossed moves keep both subtrees reachable (#25)', () async {
     var now = start;
     await withClock(Clock(() => now), () async {

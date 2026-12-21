@@ -116,6 +116,11 @@ extension KdbxDao on KdbxFile {
   }
 
   void _checkParent(KdbxObject object, KdbxGroup target) {
+    // A caller can still hold a group a merge removed. Waiting for addEntry
+    // or addGroup to reject it would detach the object or erase its record.
+    if (target.isRemovedByMerge) {
+      throw KdbxObjectRemovedException(target);
+    }
     if (object is KdbxGroup &&
         (identical(object, target) || target.isInGroup(object))) {
       throw ArgumentError('A group cannot contain itself or an ancestor.');
