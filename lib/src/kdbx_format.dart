@@ -390,6 +390,18 @@ class KdbxBody extends KdbxNode {
     return ret;
   }
 
+  /// Refresh must identify every surviving object unambiguously.
+  @internal
+  Map<KdbxUuid, KdbxObject> internalRefreshIndex() {
+    final index = _createObjectIndexWithDuplicates();
+    for (final entry in index.entries) {
+      if (entry.value.length != 1) {
+        throw KdbxMergeException('Duplicate live UUID', entry.key);
+      }
+    }
+    return index.map((id, objects) => MapEntry(id, objects.single));
+  }
+
   /// The first object for each uuid, in depth-first order. Which copy of a
   /// duplicated uuid this picks is arbitrary either way; taking the first just
   /// makes it deterministic, where `Map.fromEntries` used to keep whichever
@@ -1237,6 +1249,7 @@ class KdbxFormat {
         'Reopen with the original credentials to save.',
       );
     }
+    file.internalInvalidateRefresh();
     return file.saveLock.synchronized(() async {
       final savedAt = TimeSequence.now();
       final bytes = await _saveSynchronized(file);

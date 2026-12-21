@@ -158,11 +158,11 @@ class MergeJournal {
 }
 
 abstract class KdbxNode with Changeable<KdbxNode> {
-  KdbxNode.create(String nodeName) : node = XmlElement(XmlName(nodeName)) {
+  KdbxNode.create(String nodeName) : _node = XmlElement(XmlName(nodeName)) {
     _isDirty = TimeSequence.now();
   }
 
-  KdbxNode.read(this.node);
+  KdbxNode.read(XmlElement node) : _node = node;
 
   MergeJournal? _journal;
 
@@ -208,7 +208,8 @@ abstract class KdbxNode with Changeable<KdbxNode> {
   /// XML Node used while reading this KdbxNode.
   /// Must NOT be modified. Only copies which are obtained through [toXml].
   /// this node should always represent the original loaded state.
-  final XmlElement node;
+  XmlElement get node => _node;
+  XmlElement _node;
 
   //  @protected
   //  String text(String nodeName) => _opt(nodeName)?.text;
@@ -297,11 +298,11 @@ extension KdbxObjectInternal on KdbxObject {
 
 abstract class KdbxObject extends KdbxNode {
   KdbxObject.create(
-    this.ctx,
+    KdbxReadWriteContext ctx,
     this._file,
     String nodeName,
     KdbxGroup? parent,
-  ) : times = KdbxTimes.create(ctx),
+  ) : _times = KdbxTimes.create(ctx),
       _parent = parent,
       // nothing outside this file has seen a new object yet, so there is no
       // version its edits have to be stamped after.
@@ -311,13 +312,13 @@ abstract class KdbxObject extends KdbxNode {
     _uuid.set(KdbxUuid.random());
   }
 
-  KdbxObject.read(this.ctx, KdbxGroup? parent, XmlElement node)
-    : times = KdbxTimes.read(node.findElements('Times').single, ctx),
+  KdbxObject.read(KdbxReadWriteContext ctx, KdbxGroup? parent, super.node)
+    : _times = KdbxTimes.read(node.findElements('Times').single, ctx),
       _parent = parent,
       _hasLocalEdit = false,
       // it came out of a file, so that file holds it.
       _isKnownOutsideThisSession = true,
-      super.read(node);
+      super.read();
 
   /// the file this object is part of. will be set AFTER loading, etc.
   KdbxFile get file => _file!;
@@ -326,9 +327,35 @@ abstract class KdbxObject extends KdbxNode {
   /// TODO: We should probably get rid of this `file` reference.
   KdbxFile? _file;
 
-  final KdbxReadWriteContext ctx;
+  KdbxReadWriteContext get ctx => _times.ctx;
 
-  final KdbxTimes times;
+  KdbxTimes get times => _times;
+  KdbxTimes _times;
+
+  // A refresh installs a freshly parsed state without replaying an edit.
+  @internal
+  void internalRefreshObject(
+    KdbxObject source,
+    KdbxFile owner,
+    KdbxGroup? parent,
+  ) {
+    _node = source.node;
+    _times = source.times;
+    _file = owner;
+    _parent = parent;
+    _hasLocalEdit = false;
+    _replacedVersionTime = null;
+    _isKnownOutsideThisSession = true;
+  }
+
+  @internal
+  void internalDetachOnRefresh() {
+    _parent = null;
+    _removedByMerge = true;
+  }
+
+  @internal
+  void internalNotifyRefresh() => _announceChange();
 
   KdbxUuid get uuid => _uuid.get()!;
 
@@ -404,8 +431,8 @@ abstract class KdbxObject extends KdbxNode {
     _file?.dirtyObject(this);
   }
 
-  /// Whether a merge removed this object because the other file deleted it,
-  /// see [KdbxObjectRemovedException]. Cleared by `KdbxDao.restore`.
+  /// Whether a merge or clean refresh removed this object from the tree.
+  /// See [KdbxObjectRemovedException] for how to handle a stale reference.
   bool get isRemovedByMerge => _removedByMerge;
   bool _removedByMerge = false;
 

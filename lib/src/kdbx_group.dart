@@ -7,6 +7,7 @@ import 'package:kdbx/src/kdbx_entry.dart';
 import 'package:kdbx/src/kdbx_format.dart';
 import 'package:kdbx/src/kdbx_xml.dart';
 import 'package:logging/logging.dart';
+import 'package:meta/meta.dart';
 import 'package:xml/xml.dart';
 
 import 'kdbx_object.dart';
@@ -67,10 +68,19 @@ class KdbxGroup extends KdbxObject {
       .followedBy(groups.expand((g) => g.getAllGroupsAndEntries()));
 
   List<KdbxGroup> get groups => List.unmodifiable(_groups);
-  final List<KdbxGroup> _groups = [];
+  List<KdbxGroup> _groups = [];
 
   List<KdbxEntry> get entries => List.unmodifiable(_entries);
-  final List<KdbxEntry> _entries = [];
+  List<KdbxEntry> _entries = [];
+
+  @internal
+  void internalRefreshChildren(
+    List<KdbxGroup> groups,
+    List<KdbxEntry> entries,
+  ) {
+    _groups = groups;
+    _entries = entries;
+  }
 
   @override
   void Function() captureMergeState() {

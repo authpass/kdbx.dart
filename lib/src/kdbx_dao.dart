@@ -47,6 +47,9 @@ extension KdbxDao on KdbxFile {
   /// holds a live object with the same uuid again: a merge since then has
   /// brought it back as a new object, and that is the one to show.
   void restore(KdbxObject object, {KdbxGroup? into}) {
+    if (!identical(object.ctx, ctx)) {
+      throw StateError('Cannot restore an object from a different snapshot.');
+    }
     if (object.parent != null) {
       throw StateError('Unable to restore $object, it is still in the tree.');
     }
