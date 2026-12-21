@@ -3,23 +3,80 @@ name: Dart CI
 on: [push]
 
 jobs:
+  macos:
+    name: Select macOS runner
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 2
+    outputs:
+      runner: ${{ steps.select.outputs.runner }}
+    steps:
+      # Only trusted pushes can use the project key. No checkout or actions here.
+      - id: select
+        if: github.event_name == 'push' && github.repository == 'authpass/kdbx.dart'
+        env:
+          GETMAC_USAGE_TOKEN: ${{ secrets.GETMAC_USAGE_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import { appendFileSync } from 'node:fs';
+
+          async function selectRunner(token) {
+            if (!token) return 'macos-latest';
+            try {
+              const response = await fetch('https://usage.getmac.io/v1/usage', {
+                headers: { Authorization: `Bearer ${token}` },
+                redirect: 'error',
+                signal: AbortSignal.timeout(5000),
+              });
+              if (response.status !== 200) return 'macos-latest';
+
+              // Cached for ~30s. Leave headroom and avoid an already busy free VM.
+              const {
+                instance_minutes_used: used,
+                instance_minutes_limit: limit,
+                instance_count_used: active,
+                instance_count_limit: slots,
+              } = await response.json();
+              if (Number.isSafeInteger(used) && used >= 0 &&
+                  Number.isSafeInteger(limit) && limit <= 100 && limit - used > 10 &&
+                  active === 0 && slots === 1) {
+                return 'getmac';
+              }
+            } catch {
+              console.log('GetMac usage unavailable. Using GitHub-hosted macOS.');
+            }
+            return 'macos-latest';
+          }
+
+          const runner = await selectRunner(process.env.GETMAC_USAGE_TOKEN);
+          console.log(`Selected ${runner}`);
+          appendFileSync(process.env.GITHUB_OUTPUT, `runner=${runner}\n`);
+          JS
+
   build:
+    needs: macos
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
     strategy:
       matrix:
         os: ['ubuntu-latest', 'windows-latest', 'macos-latest']
         dart_channel: ['stable']
 
       fail-fast: false
-    runs-on: ${{ matrix.os }}
-    
+    # Keep matrix names and the signing condition independent of the runner label.
+    runs-on: ${{ matrix.os == 'macos-latest' && needs.macos.outputs.runner == 'getmac' && 'getmac' || matrix.os }}
+
     steps:
-    - uses: actions/checkout@v1
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - uses: dart-lang/setup-dart@v1
       with:
         sdk: ${{ matrix.dart_channel }}
     - run: |
         which dart
-        codesign --remove-signature $(which dart)
+        codesign --remove-signature "$(which dart)"
       if: startsWith(matrix.os, 'macos')
     - name: Install dependencies
       run: dart pub get
@@ -28,7 +85,7 @@ jobs:
   coverage:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
       - uses: dart-lang/setup-dart@v1
         with:
           release-channel: stable
