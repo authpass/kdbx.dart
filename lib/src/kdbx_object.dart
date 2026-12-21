@@ -172,7 +172,8 @@ extension KdbxObjectInternal on KdbxObject {
         KdbxXml.NODE_CUSTOM_DATA,
       },
     };
-    return node.childElements
+    return node.children
+        .whereType<XmlElement>()
         .where((element) => !handled.contains(element.name.local))
         .toList();
   }
