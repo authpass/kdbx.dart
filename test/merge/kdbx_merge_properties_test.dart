@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:kdbx/kdbx.dart';
@@ -148,11 +149,12 @@ class _Scenario {
     );
     parents[child.uuid] = b.uuid;
     moved[child.uuid] = now;
+    final snapshots = <Uint8List>[];
     for (var i = 0; i < replicas.length; i++) {
       tick();
       final file = replicas[i];
       add(file, file.findGroupByUuid(child.uuid), 'added-$i');
-      replicas[i] = await util.saveAndRead(file);
+      snapshots.add(await file.save());
     }
 
     // Each device receives independent, pre-sync snapshots of both peers.
@@ -163,14 +165,22 @@ class _Scenario {
         ..remove(i)
         ..shuffle(random);
       printOnFailure('device $i receives $order');
-      var local = await util.saveAndRead(replicas[i]);
+      var local = await util.readKdbxFileBytes(snapshots[i]);
       for (final peer in order) {
         tick();
-        final remote = replicas[peer];
+        final remote = await util.readKdbxFileBytes(snapshots[peer]);
         final expectedIds = {..._ids(local), ..._ids(remote)};
         local.merge(remote);
         expect(_ids(local), expectedIds);
         local = await util.saveAndRead(local);
+        expect(_ids(local), expectedIds);
+
+        // A retry can deliver the same stale snapshot again. Checking
+        // only settled peers would miss duplicate history on replay (#21).
+        tick();
+        final retry = await util.readKdbxFileBytes(snapshots[peer]);
+        expect(local.merge(retry).totalChanges(), 0);
+        expect(local.isDirty, isFalse);
         expect(_ids(local), expectedIds);
       }
       checkResult(local);
@@ -183,6 +193,7 @@ class _Scenario {
       final result = local.merge(settled[(i + 1) % settled.length]);
       expect(result.totalChanges(), 0);
       expect(local.isDirty, isFalse);
+      expect(_ids(local), {...parents.keys, ...deleted.keys});
       checkResult(local);
     }
   }
