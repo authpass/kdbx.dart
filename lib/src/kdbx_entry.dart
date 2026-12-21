@@ -223,6 +223,7 @@ class KdbxEntry extends KdbxObject {
   }) : history = [],
        customData = KdbxCustomData.create(),
        super.create(file.ctx, file, 'Entry', parent) {
+    customData.entry = this;
     icon.set(KdbxIcon.Key);
   }
 
@@ -238,6 +239,7 @@ class KdbxEntry extends KdbxObject {
                ?.let((e) => KdbxCustomData.read(e)) ??
            KdbxCustomData.create(),
        super.read(ctx, parent, node) {
+    customData.entry = this;
     _strings.addEntries(
       node.findElements(KdbxXml.NODE_STRING).map((el) {
         final key = KdbxKey(el.findElements(KdbxXml.NODE_KEY).single.text);

@@ -228,6 +228,29 @@ void main() {
     );
 
     test(
+      'keeps an unsaved change to entry custom data alone',
+      () async => withClock(fakeClock, () async {
+        final (local, other) = await twoCopies();
+        final held = entryNamed(local, 'user')!;
+        held.customData['plugin'] = 'unsaved';
+        expect(local.isDirty, isTrue);
+        proceedSeconds(10);
+        other.deletePermanently(entryNamed(other, 'user')!);
+
+        final result = local.merge(await testUtil.saveAndRead(other));
+        expect(entryNamed(local, 'user'), same(held));
+        final refusal = result.events.whereType<MergeDeletionRefused>().single;
+        expect(refusal.keptUnsavedEdit, isTrue);
+        expect(held.history.single.customData['plugin'], isNull);
+        final saved = await testUtil.saveAndRead(local);
+        final entry = entryNamed(saved, 'user')!;
+        expect(entry.customData['plugin'], 'unsaved');
+        entry.customData['plugin'] = 'unsaved';
+        expect(saved.isDirty, isFalse);
+      }),
+    );
+
+    test(
       'keeps a pending history rescue inside a deleted group',
       () async => withClock(fakeClock, () async {
         final (local, other) = await twoCopies();
