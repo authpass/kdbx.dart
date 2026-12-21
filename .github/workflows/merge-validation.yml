@@ -1,0 +1,39 @@
+name: Merge validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: First seed
+        type: string
+        default: '0'
+        required: true
+      cases:
+        description: Number of consecutive seeds
+        type: string
+        default: '100'
+        required: true
+      known_failures:
+        description: Also run the regression tests for unresolved merge bugs
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
+      - name: Check three-replica merges
+        env:
+          MERGE_SEED: ${{ inputs.seed }}
+          MERGE_CASES: ${{ inputs.cases }}
+        run: dart test -r expanded test/merge/kdbx_merge_properties_test.dart
+      - name: Check unresolved regressions
+        if: inputs.known_failures
+        run: dart test -r expanded test/merge/merge_validation.dart

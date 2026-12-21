@@ -69,7 +69,8 @@ void main() {
 
         // The merge happens well after the edit, so the two times differ.
         proceedSeconds(100);
-        a.merge(await testUtil.saveAndRead(b));
+        final remote = await testUtil.saveAndRead(b);
+        a.merge(remote);
         logEntry('a after merge', theEntry(a));
 
         expect(password(theEntry(a)), 'from b');
@@ -83,6 +84,9 @@ void main() {
         proceedSeconds(10);
         final reread = await testUtil.saveAndRead(a);
         expect(lastModified(theEntry(reread)), editedAt);
+        expect(password(theEntry(reread)), 'from b');
+        expect(reread.merge(remote).totalChanges(), 0);
+        expect(reread.isDirty, isFalse);
       }),
     );
 
@@ -250,6 +254,9 @@ void main() {
 
         expect(password(theEntry(a)), 'newer in b');
         expect(historyPasswords(theEntry(a)), ['base', 'unsaved in a']);
+        final saved = theEntry(await testUtil.saveAndRead(a));
+        expect(password(saved), 'newer in b');
+        expect(historyPasswords(saved), ['base', 'unsaved in a']);
       }),
     );
 
