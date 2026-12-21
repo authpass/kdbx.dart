@@ -362,6 +362,11 @@ class KdbxBody extends KdbxNode {
       if (!seen.add(obj) || !identical(obj.parent, parent)) {
         throw KdbxMergeException('Invalid parent or repeated object', id);
       }
+      // A cross-file move can leave a valid parent link but send dirty
+      // events and attachment writes outside this merge's transaction.
+      if (!identical(obj.ctx, ctx) || !identical(obj.file, rootGroup.file)) {
+        throw KdbxMergeException('Object belongs to another file', id);
+      }
       if (obj is KdbxGroup) {
         // Groups are marked as merged after their children. A nested copy
         // would merge into its own ancestor before the duplicate is noticed.

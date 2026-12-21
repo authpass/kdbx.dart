@@ -253,6 +253,33 @@ void main() {
   );
 
   test(
+    'merge cannot write through an entry still owned by another file',
+    () async => withClock(time, () async {
+      final owner = util.createEmptyFile();
+      final local = util.createEmptyFile();
+      final held = util.createEntry(owner, owner.body.rootGroup, 'u', 'old');
+      owner.move(held, local.body.rootGroup);
+      await owner.save();
+      final remote = await util.saveAndRead(local);
+      tick();
+      final entry = remote.body.rootGroup.entries.single;
+      change(entry, 'incoming');
+      entry.createBinary(isProtected: false, name: 'test', bytes: Uint8List(3));
+
+      expect(
+        () => local.merge(remote),
+        throwsA(
+          isA<KdbxMergeException>().having((e) => e.uuid, 'uuid', held.uuid),
+        ),
+      );
+      expect(owner.ctx.binariesIterable, isEmpty);
+      expect(owner.isDirty, isFalse);
+      expect(local.isDirty, isFalse);
+      expect(password(held), 'old');
+    }),
+  );
+
+  test(
     'a broken parent link is rejected before touching the receiver',
     () async => withClock(time, () async {
       final (local, remote) = await copies();
