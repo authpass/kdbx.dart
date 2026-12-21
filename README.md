@@ -61,6 +61,16 @@ write may not have happened. See `example/kdbx_example.dart`.
   `KdbxMergeException` reports a structural problem, such as a missing
   subtree or duplicate live UUIDs. Inspect both inputs before retrying.
   Saving the merged file is still a separate operation.
+* **A clean cache can follow an authoritative snapshot.** Call
+  `await file.prepareRefresh(bytes)` only for a complete copy of the same
+  database. Check the source revision, open session and pending UI edits
+  again after the await. Then call `apply()` synchronously. A null result
+  means the refresh expired. Otherwise, publish the matching bytes and
+  revision immediately, and retire views for the returned removed objects.
+  The file, surviving live groups and entries retain their identity.
+  Read history, settings and other snapshot values again. Anything absent
+  from the origin disappears even without a deletion record, so this is
+  unsuitable for reconciling divergent local work.
 
 ## Features and bugs
 

@@ -6,6 +6,7 @@ import 'package:kdbx/src/credentials/credentials.dart';
 import 'package:kdbx/src/crypto/protected_value.dart';
 import 'package:kdbx/src/kdbx_consts.dart';
 import 'package:kdbx/src/kdbx_dao.dart';
+import 'package:kdbx/src/kdbx_entry.dart';
 import 'package:kdbx/src/kdbx_exceptions.dart';
 import 'package:kdbx/src/kdbx_format.dart';
 import 'package:kdbx/src/kdbx_group.dart';
@@ -24,23 +25,18 @@ typedef FileSaveCallback<T> = Future<T> Function(Uint8List bytes);
 
 class KdbxFile {
   KdbxFile(
-    this.ctx,
+    KdbxReadWriteContext ctx,
     this.kdbxFormat,
     this._credentials,
-    this.header,
-    this.body,
-  ) {
+    KdbxHeader header,
+    KdbxBody body,
+  ) : _ctx = ctx,
+      _header = header,
+      _body = body {
     for (final obj in _allObjects) {
       obj.file = this;
     }
-    // The settings are no KdbxObject, so they never reach [dirtyObject]:
-    // announce their first change since a save on the same stream.
-    _settingsSubscriptions = [
-      for (final node in <KdbxNode>[body.meta, body.meta.customData])
-        node.changes
-            .where((event) => event.isDirty)
-            .listen((_) => _announceDirtyObjects()),
-    ];
+    _settingsSubscriptions = _watchSettings(body);
     final duplicates = findDuplicateUuidObjects();
     duplicateUuidsOnOpen = Set.unmodifiable(duplicates.keys);
     if (duplicates.isNotEmpty) {
@@ -79,7 +75,8 @@ class KdbxFile {
   }
 
   final KdbxFormat kdbxFormat;
-  final KdbxReadWriteContext ctx;
+  KdbxReadWriteContext _ctx;
+  KdbxReadWriteContext get ctx => _ctx;
   Credentials get credentials => _credentials;
   set credentials(Credentials credentials) {
     // the derived key belongs to the old credentials.
@@ -127,8 +124,10 @@ class KdbxFile {
     );
   }
 
-  final KdbxHeader header;
-  final KdbxBody body;
+  KdbxHeader _header;
+  KdbxHeader get header => _header;
+  KdbxBody _body;
+  KdbxBody get body => _body;
   final Set<KdbxObject> dirtyObjects = {};
 
   /// Whether there is anything to save: an entry or group in [dirtyObjects],
@@ -137,7 +136,17 @@ class KdbxFile {
   /// [dirtyObjectsChanged] all the same.
   bool get isDirty => dirtyObjects.isNotEmpty || body.meta.hasUnsavedChanges;
 
-  late final List<StreamSubscription<void>> _settingsSubscriptions;
+  // Settings are not KdbxObjects. Announce their first change since a save
+  // on the same stream and move these listeners with the accepted snapshot.
+  List<StreamSubscription<void>> _watchSettings(KdbxBody snapshot) => [
+    for (final node in <KdbxNode>[snapshot.meta, snapshot.meta.customData]) ...[
+      node.changes
+          .where((event) => event.isDirty)
+          .listen((_) => _announceDirtyObjects()),
+    ],
+  ];
+
+  late List<StreamSubscription<void>> _settingsSubscriptions;
   final StreamController<Set<KdbxObject>> _dirtyObjectsChanged =
       StreamController<Set<KdbxObject>>.broadcast();
 
@@ -210,6 +219,7 @@ class KdbxFile {
   /// memory hold the objects: [KdbxObject.isKnownOutsideThisSession] goes on
   /// answering that question for itself.
   void markClean(Iterable<KdbxObject> objects) {
+    internalInvalidateRefresh();
     final at = TimeSequence.now();
     final cleanedObjects = objects
         .where((object) => object.cleanWithoutSaving(at))
@@ -331,6 +341,29 @@ class KdbxFile {
     header.upgrade(majorVersion);
   }
 
+  int _revision = 0;
+
+  bool get _canRefresh =>
+      !isDirty &&
+      !_saveLock.locked &&
+      _merging == null &&
+      !_dirtyObjectsChanged.isClosed;
+
+  /// Decrypt a complete replacement for a clean, cached copy. The caller
+  /// must verify that the source, accepted revision and editor are still
+  /// current immediately before calling [KdbxRefresh.apply].
+  Future<KdbxRefresh> prepareRefresh(Uint8List bytes) async {
+    if (!_canRefresh) {
+      throw StateError('Refresh requires a clean, idle, open file.');
+    }
+    final revision = _revision;
+    final fresh = await kdbxFormat.read(bytes, credentials);
+    // The temporary file never escapes. Keep the parsed data, not its
+    // listeners. Only this file will own the data after publication.
+    fresh.dispose();
+    return KdbxRefresh._(this, fresh, revision);
+  }
+
   /// Merges the given file into this file.
   /// Both files must have the same origin (ie. same root group UUID).
   ///
@@ -343,6 +376,11 @@ class KdbxFile {
 extension KdbxInternal on KdbxFile {
   Lock get saveLock => _saveLock;
 
+  @internal
+  void internalInvalidateRefresh() {
+    _revision++;
+  }
+
   /// Imported nodes and changed objects become visible to listeners together,
   /// and only after validation. Existing unsaved objects remain dirty.
   @internal
@@ -350,6 +388,7 @@ extension KdbxInternal on KdbxFile {
     if (_merging != null) {
       throw StateError('A merge is already in progress.');
     }
+    internalInvalidateRefresh();
     final pending = _merging = <KdbxObject>{};
     try {
       final result = merge();
@@ -362,6 +401,108 @@ extension KdbxInternal on KdbxFile {
     } finally {
       _merging = null;
     }
+  }
+}
+
+/// A single-use refresh of an untouched cache from its authoritative source.
+/// Live groups and entries keep their identity. Re-read metadata, history
+/// and other snapshot-specific values from them after applying.
+final class KdbxRefresh {
+  KdbxRefresh._(this._file, this._fresh, this._revision);
+
+  final KdbxFile _file;
+  KdbxFile? _fresh;
+  final int _revision;
+
+  /// Returns the detached objects, or null if the refresh became stale.
+  /// Publish the matching origin bytes and revision without awaiting again.
+  List<KdbxObject>? apply() {
+    final fresh = _fresh;
+    _fresh = null;
+    if (fresh == null || !_file._canRefresh || _file._revision != _revision) {
+      return null;
+    }
+
+    final current = _file.body.internalRefreshIndex();
+    final incoming = fresh.body.internalRefreshIndex();
+    final root = _file.body.rootGroup;
+    if (root.uuid != fresh.body.rootGroup.uuid) {
+      throw KdbxUnsupportedException('Refresh would replace another database.');
+    }
+    // Resolve every reference before writing. A missing UUID is a removal
+    // even if the authoritative file has no deletion record for it.
+    final targets = Map<KdbxObject, KdbxObject>.identity();
+    for (final MapEntry(key: id, value: source) in incoming.entries) {
+      final target = current[id] ?? source;
+      if ((source is KdbxGroup) != (target is KdbxGroup)) {
+        throw KdbxMergeException('UUID changed object type', id);
+      }
+      targets[source] = target;
+    }
+    final removed = List<KdbxObject>.unmodifiable(
+      current.values.where((object) => !incoming.containsKey(object.uuid)),
+    );
+    final install = <void Function()>[];
+    for (final MapEntry(key: source, value: target) in targets.entries) {
+      final parent = targets[source.parent] as KdbxGroup?;
+      if (source is KdbxGroup) {
+        final group = target as KdbxGroup;
+        final groups = source.groups
+            .map((g) => targets[g] as KdbxGroup)
+            .toList();
+        final entries = source.entries
+            .map((e) => targets[e] as KdbxEntry)
+            .toList();
+        install.add(() {
+          group.internalRefreshObject(source, _file, parent);
+          group.internalRefreshChildren(groups, entries);
+        });
+      } else {
+        final entry = target as KdbxEntry;
+        final parsed = source as KdbxEntry;
+        // History belongs to the new snapshot and is never matched by UUID.
+        void bindHistory(KdbxEntry revision) {
+          revision.internalRefreshObject(revision, _file, parent);
+          revision.history.forEach(bindHistory);
+        }
+
+        parsed.history.forEach(bindHistory);
+        install.add(() {
+          entry.internalRefreshObject(parsed, _file, parent);
+          entry.internalRefreshEntry(parsed);
+        });
+      }
+    }
+    final next = KdbxBody.read(fresh.body.node, fresh.body.meta, root);
+    final listeners = _file._watchSettings(next);
+
+    // No parsing, user edits, asynchronous work or notifications during
+    // installation. Keep the header, binary pool and derived key together.
+    _file.internalInvalidateRefresh();
+    for (final applyState in install) {
+      applyState();
+    }
+    for (final object in removed) {
+      object.internalDetachOnRefresh();
+      if (object is KdbxGroup) {
+        object.internalRefreshChildren([], []);
+      }
+    }
+    for (final subscription in _file._settingsSubscriptions) {
+      unawaited(subscription.cancel());
+    }
+    _file
+      .._body = next
+      .._ctx = fresh.ctx
+      .._header = fresh.header
+      .._transformedKey = fresh._transformedKey
+      .._settingsSubscriptions = listeners
+      .._recycleBin = null;
+    for (final object in current.values) {
+      object.internalNotifyRefresh();
+    }
+    _file._announceDirtyObjects();
+    return removed;
   }
 }
 

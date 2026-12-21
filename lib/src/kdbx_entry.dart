@@ -18,6 +18,7 @@ import 'package:kdbx/src/kdbx_object.dart';
 import 'package:kdbx/src/kdbx_xml.dart';
 import 'package:kdbx/src/utils/sequence.dart';
 import 'package:logging/logging.dart';
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:quiver/check.dart';
 import 'package:xml/xml.dart';
@@ -220,8 +221,8 @@ class KdbxEntry extends KdbxObject {
     KdbxFile file,
     KdbxGroup parent, {
     this.isHistoryEntry = false,
-  }) : history = [],
-       customData = KdbxCustomData.create(),
+  }) : _history = [],
+       _customData = KdbxCustomData.create(),
        super.create(file.ctx, file, 'Entry', parent) {
     customData.entry = this;
     icon.set(KdbxIcon.Key);
@@ -232,8 +233,8 @@ class KdbxEntry extends KdbxObject {
     KdbxGroup? parent,
     XmlElement node, {
     this.isHistoryEntry = false,
-  }) : history = [],
-       customData =
+  }) : _history = [],
+       _customData =
            node
                .singleElement(KdbxXml.NODE_CUSTOM_DATA)
                ?.let((e) => KdbxCustomData.read(e)) ??
@@ -290,14 +291,26 @@ class KdbxEntry extends KdbxObject {
 
   final bool isHistoryEntry;
 
-  final List<KdbxEntry> history;
+  List<KdbxEntry> get history => _history;
+  List<KdbxEntry> _history;
 
   ColorNode get foregroundColor => ColorNode(this, 'ForegroundColor');
   ColorNode get backgroundColor => ColorNode(this, 'BackgroundColor');
   StringNode get overrideURL => StringNode(this, 'OverrideURL');
   StringNode get tags => StringNode(this, 'Tags');
 
-  final KdbxCustomData customData;
+  KdbxCustomData get customData => _customData;
+  KdbxCustomData _customData;
+
+  @internal
+  void internalRefreshEntry(KdbxEntry source) {
+    _strings = source._strings;
+    _binaries = source._binaries;
+    _history = source.history;
+    _customData.entry = null;
+    _customData = source.customData..entry = this;
+    _revisionPending = false;
+  }
 
   @override
   set file(KdbxFile file) {
@@ -803,9 +816,9 @@ class KdbxEntry extends KdbxObject {
     return el;
   }
 
-  final Map<KdbxKey, StringValue?> _strings = {};
+  Map<KdbxKey, StringValue?> _strings = {};
 
-  final Map<KdbxKey, KdbxBinary> _binaries = {};
+  Map<KdbxKey, KdbxBinary> _binaries = {};
 
   Iterable<MapEntry<KdbxKey, KdbxBinary>> get binaryEntries =>
       _binaries.entries;

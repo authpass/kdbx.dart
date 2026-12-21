@@ -47,6 +47,9 @@ extension KdbxDao on KdbxFile {
   /// holds a live object with the same uuid again: a merge since then has
   /// brought it back as a new object, and that is the one to show.
   void restore(KdbxObject object, {KdbxGroup? into}) {
+    if (!identical(object.ctx, ctx)) {
+      throw StateError('Cannot restore an object from a different snapshot.');
+    }
     if (object.parent != null) {
       throw StateError('Unable to restore $object, it is still in the tree.');
     }
@@ -107,12 +110,16 @@ extension KdbxDao on KdbxFile {
     }
   }
 
-  void deleteGroup(KdbxGroup group) {
-    move(group, getRecycleBinOrCreate());
-  }
+  void deleteGroup(KdbxGroup group) => _recycle(group);
 
-  void deleteEntry(KdbxEntry entry) {
-    move(entry, getRecycleBinOrCreate());
+  void deleteEntry(KdbxEntry entry) => _recycle(entry);
+
+  void _recycle(KdbxObject object) {
+    // Creating the bin would change the file even if move then failed.
+    if (object.isRemovedByMerge) {
+      throw KdbxObjectRemovedException(object);
+    }
+    move(object, getRecycleBinOrCreate());
   }
 
   void _checkParent(KdbxObject object, KdbxGroup target) {
