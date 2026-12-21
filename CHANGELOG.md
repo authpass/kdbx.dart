@@ -1,5 +1,13 @@
-## Unreleased
+## 2.8.0
 
+- `KdbxFile.prepareRefresh(bytes)` prepares an exact, in-place refresh of
+  a clean vault from a complete copy of the same database. Recheck the
+  open session, source revision and pending editor changes before calling
+  `apply()`. Surviving entries and groups keep their identity. Missing
+  objects are removed even without deletion records. The result lists
+  those objects, or is null if the refresh expired (#44).
+- Editing a detached object now fails before it can create a custom icon,
+  a recycle bin or an unreachable child in the live vault.
 - Replaying a history revision that would immediately be pruned now
   leaves the file clean and reports no change (#35). An unsaved edit
   rescued into history still survives its first save.
