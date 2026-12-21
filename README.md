@@ -56,6 +56,11 @@ write may not have happened. See `example/kdbx_example.dart`.
   live entries with one uuid — the residue of a merge bug fixed after 2.5.0.
   `KdbxFile.duplicateUuidsOnOpen` reports such a file on read, and
   `KdbxDao.mergeDuplicateUuidEntries()` repairs it.
+* **Merge checks the resulting tree before publishing changes.** If merge
+  throws, the open file keeps its objects and unsaved edits. A
+  `KdbxMergeException` reports a structural problem, such as a missing
+  subtree or duplicate live UUIDs. Inspect both inputs before retrying.
+  Saving the merged file is still a separate operation.
 
 ## Features and bugs
 

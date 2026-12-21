@@ -151,6 +151,7 @@ abstract class KdbxSubTextNode<T> extends KdbxSubNode<T?> {
               return el;
             },
           );
+      node.internalBeforeXmlWrite(el);
       el.children.clear();
       if (value == null) {
         return;

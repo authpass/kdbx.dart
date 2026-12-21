@@ -110,9 +110,8 @@ final class MergeLocalVersionKept extends MergeEvent {
 ///
 /// Deleting into the recycle bin is such a move, and is reported as one
 /// rather than as a [MergeObjectDeleted]: [to] is then the recycle bin, or a
-/// group inside it. Compare [to] with `KdbxMeta.recycleBinUUID` to tell: the
-/// file's cached `recycleBin` is not refreshed by a merge yet, so it can name
-/// no bin, or the wrong one, after the other file created or changed it.
+/// group inside it. The file refreshes its cached recycle bin after a
+/// successful merge.
 final class MergeObjectMoved extends MergeEvent {
   const MergeObjectMoved(super.object, {required this.from, required this.to});
 

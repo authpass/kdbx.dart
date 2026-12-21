@@ -250,19 +250,21 @@ void main() {
   });
 
   group('duplicate uuid in a merge', () {
-    test('merging reports the duplicates instead of failing', () async {
+    test('a merge cannot commit duplicate live objects', () async {
       await withClock(fakeClock, () async {
         final file = await createFileWithDuplicateEntry();
         final other = await testUtil.saveAndRead(file);
         proceedSeconds(10);
-        final merge = file.merge(other);
-        expect(merge.warnings, isNotEmpty);
+        final id = file.body.rootGroup.entries.first.uuid;
         expect(
-          merge.warnings.map((e) => e.debug).join('\n'),
-          allOf(contains('Local file carries'), contains('Incoming file')),
+          () => file.merge(other),
+          throwsA(isA<KdbxMergeException>().having((e) => e.uuid, 'uuid', id)),
         );
-        // no copy was gained or lost by the merge.
-        expect(file.body.rootGroup.entries, hasLength(2));
+        expect(file.body.rootGroup.entries.map(usernameOf), [
+          'original',
+          'duplicate',
+        ]);
+        expect(file.isDirty, isFalse);
       });
     });
     test('a deleted object stops claiming its old group', () async {
@@ -308,17 +310,15 @@ void main() {
           other.deletePermanently(other.body.rootGroup.entries.first);
           expect(other.body.rootGroup.entries, hasLength(1));
 
-          final merge = file.merge(other);
-          // the other file still shows the uuid live, next to its record, so
-          // the record is void - like any a file holds for an object it still
-          // has, see MergeDeletionRecordDropped. Both copies used to go here,
-          // the one the other file kept as well.
-          expect(file.body.rootGroup.entries, hasLength(2));
+          // A void deletion record cannot resolve the duplicate. Leave both
+          // copies available to repair, including the one deleted elsewhere.
+          expect(() => file.merge(other), throwsA(isA<KdbxMergeException>()));
+          expect(file.body.rootGroup.entries.map(usernameOf), [
+            'original',
+            'duplicate',
+          ]);
           expect(file.body.deletedObjects, isEmpty);
-          expect(
-            merge.events.whereType<MergeDeletionRecordDropped>(),
-            hasLength(1),
-          );
+          expect(file.isDirty, isFalse);
         });
       },
     );

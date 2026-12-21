@@ -102,6 +102,18 @@ class KdbxMeta extends KdbxNode implements KdbxNodeContext {
   Map<KdbxUuid?, KdbxCustomIcon> get customIcons =>
       UnmodifiableMapView(_customIcons);
 
+  @override
+  void Function() captureMergeState() {
+    final restore = super.captureMergeState();
+    final icons = Map.of(_customIcons);
+    return () {
+      restore();
+      _customIcons
+        ..clear()
+        ..addAll(icons);
+    };
+  }
+
   void addCustomIcon(KdbxCustomIcon customIcon) {
     if (_customIcons.containsKey(customIcon.uuid)) {
       return;

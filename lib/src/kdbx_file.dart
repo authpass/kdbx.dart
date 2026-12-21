@@ -13,6 +13,7 @@ import 'package:kdbx/src/kdbx_header.dart';
 import 'package:kdbx/src/kdbx_object.dart';
 import 'package:kdbx/src/utils/sequence.dart';
 import 'package:logging/logging.dart';
+import 'package:meta/meta.dart';
 import 'package:quiver/check.dart';
 import 'package:synchronized/synchronized.dart';
 import 'package:xml/xml.dart' as xml;
@@ -252,7 +253,14 @@ class KdbxFile {
     return byUuid;
   }
 
+  Set<KdbxObject>? _merging;
+
   void dirtyObject(KdbxObject kdbxObject) {
+    final pending = _merging;
+    if (pending != null) {
+      pending.add(kdbxObject);
+      return;
+    }
     dirtyObjects.add(kdbxObject);
     _announceDirtyObjects();
   }
@@ -325,19 +333,36 @@ class KdbxFile {
 
   /// Merges the given file into this file.
   /// Both files must have the same origin (ie. same root group UUID).
-  /// FIXME: THiS iS NOT YET FINISHED, DO NOT USE.
-  MergeContext merge(KdbxFile other) {
-    if (other.body.rootGroup.uuid != body.rootGroup.uuid) {
-      throw KdbxUnsupportedException(
-        'Root groups of source and dest file do not match.',
-      );
-    }
-    return body.merge(other.body);
-  }
+  ///
+  /// Existing objects keep their identity. A failed merge leaves this file
+  /// unchanged, including any unsaved edits. A [KdbxMergeException] means
+  /// the result would violate the database's structural invariants.
+  MergeContext merge(KdbxFile other) => body.merge(other.body);
 }
 
 extension KdbxInternal on KdbxFile {
   Lock get saveLock => _saveLock;
+
+  /// Imported nodes and changed objects become visible to listeners together,
+  /// and only after validation. Existing unsaved objects remain dirty.
+  @internal
+  MergeContext internalRunMerge(MergeContext Function() merge) {
+    if (_merging != null) {
+      throw StateError('A merge is already in progress.');
+    }
+    final pending = _merging = <KdbxObject>{};
+    try {
+      final result = merge();
+      _recycleBin = null;
+      if (pending.isNotEmpty) {
+        dirtyObjects.addAll(pending);
+        _announceDirtyObjects();
+      }
+      return result;
+    } finally {
+      _merging = null;
+    }
+  }
 }
 
 class CachedValue<T> {

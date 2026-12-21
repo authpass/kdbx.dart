@@ -19,6 +19,7 @@ import 'package:kdbx/src/kdbx_deleted_object.dart';
 import 'package:kdbx/src/kdbx_entry.dart';
 import 'package:kdbx/src/kdbx_group.dart';
 import 'package:kdbx/src/kdbx_header.dart';
+import 'package:kdbx/src/kdbx_object.dart' show MergeJournal;
 import 'package:kdbx/src/kdbx_times.dart';
 import 'package:kdbx/src/kdbx_var_dictionary.dart';
 import 'package:kdbx/src/kdbx_xml.dart';
@@ -27,7 +28,6 @@ import 'package:kdbx/src/utils/sequence.dart';
 import 'package:logging/logging.dart';
 import 'package:meta/meta.dart';
 import 'package:pointycastle/export.dart';
-import 'package:quiver/iterables.dart';
 import 'package:supercharged_dart/supercharged_dart.dart';
 import 'package:xml/xml.dart' as xml;
 
@@ -179,6 +179,22 @@ class KdbxReadWriteContext {
   /// again - no file may hold a uuid both live and deleted.
   void removeDeletedObject(KdbxUuid uuid) =>
       _deletedObjects.removeWhere((record) => record.uuid == uuid);
+
+  T _withMergeRollback<T>(T Function() merge) {
+    final binaries = _binaries.toList();
+    final records = _deletedObjects.toList();
+    try {
+      return merge();
+    } catch (_) {
+      _binaries
+        ..clear()
+        ..addAll(binaries);
+      _deletedObjects
+        ..clear()
+        ..addAll(records);
+      rethrow;
+    }
+  }
 }
 
 class KdbxBody extends KdbxNode {
@@ -336,12 +352,41 @@ class KdbxBody extends KdbxNode {
   /// [KdbxFile.duplicateUuidsOnOpen]).
   Map<KdbxUuid, List<KdbxObject>> _createObjectIndexWithDuplicates() {
     final ret = <KdbxUuid, List<KdbxObject>>{};
-    for (final obj in concat([
-      rootGroup.getAllGroups(),
-      rootGroup.getAllEntries(),
-    ])) {
-      (ret[obj.uuid] ??= []).add(obj);
+    final seen = Set<KdbxObject>.identity();
+    final ancestors = <KdbxUuid>{};
+    void visit(KdbxObject obj, KdbxGroup? parent) {
+      final id = obj.uuidOrNull;
+      if (id == null || id.uuid.isEmpty || id.isNil) {
+        throw KdbxMergeException('Missing object identity', id);
+      }
+      if (!seen.add(obj) || !identical(obj.parent, parent)) {
+        throw KdbxMergeException('Invalid parent or repeated object', id);
+      }
+      // A cross-file move can leave a valid parent link but send dirty
+      // events and attachment writes outside this merge's transaction.
+      if (!identical(obj.ctx, ctx) || !identical(obj.file, rootGroup.file)) {
+        throw KdbxMergeException('Object belongs to another file', id);
+      }
+      if (obj is KdbxGroup) {
+        // Groups are marked as merged after their children. A nested copy
+        // would merge into its own ancestor before the duplicate is noticed.
+        if (!ancestors.add(id)) {
+          throw KdbxMergeException('Group shares an ancestor UUID', id);
+        }
+        for (final child in [...obj.groups, ...obj.entries]) {
+          visit(child, obj);
+        }
+        ancestors.remove(id);
+      }
+      final objects = ret[id] ??= [];
+      if (objects.isNotEmpty &&
+          (objects.first is KdbxGroup) != (obj is KdbxGroup)) {
+        throw KdbxMergeException('UUID shared by group and entry', id);
+      }
+      objects.add(obj);
     }
+
+    visit(rootGroup, null);
     return ret;
   }
 
@@ -371,7 +416,69 @@ class KdbxBody extends KdbxNode {
   ///    make every such merge a change.
   /// 3. **Verdicts,** children first, see [_applyDeletions].
   MergeContext merge(KdbxBody other) {
-    final revived = _liveAndDeleted(other);
+    final local = _createObjectIndexWithDuplicates();
+    final incoming = other._createObjectIndexWithDuplicates();
+    if (rootGroup.uuid != other.rootGroup.uuid) {
+      throw KdbxUnsupportedException(
+        'Root groups of source and dest file do not match.',
+      );
+    }
+    for (final entry in incoming.entries) {
+      final existing = local[entry.key];
+      if (existing != null &&
+          (existing.first is KdbxGroup) != (entry.value.first is KdbxGroup)) {
+        throw KdbxMergeException('UUID shared by group and entry', entry.key);
+      }
+    }
+    final watched = <KdbxNode>[
+      meta,
+      meta.customData,
+      ...ctx._deletedObjects,
+      for (final object in local.values.expand((objects) => objects)) ...[
+        object,
+        object.times,
+        if (object is KdbxEntry) ...[object.customData],
+      ],
+    ];
+    return rootGroup.file.internalRunMerge(() {
+      return ctx._withMergeRollback(() {
+        return MergeJournal().run(
+          watched,
+          () => _merge(other, local, incoming),
+        );
+      });
+    });
+  }
+
+  // Inspect the tree that a save would actually walk. The original index
+  // can still hold objects that a bad move detached from the root.
+  void _validateMerge(Iterable<KdbxUuid> expected) {
+    final live = _createObjectIndexWithDuplicates();
+    final deleted = ctx._deletedObjects.map((record) => record.uuid).toSet();
+    for (final entry in live.entries) {
+      if (entry.value.length > 1) {
+        throw KdbxMergeException('Duplicate live UUID', entry.key);
+      }
+      if (deleted.contains(entry.key)) {
+        throw KdbxMergeException('Live object also marked deleted', entry.key);
+      }
+    }
+    for (final id in expected) {
+      if (!live.containsKey(id) && !deleted.contains(id)) {
+        throw KdbxMergeException(
+          'Object missing without a deletion record',
+          id,
+        );
+      }
+    }
+  }
+
+  MergeContext _merge(
+    KdbxBody other,
+    Map<KdbxUuid, List<KdbxObject>> localObjects,
+    Map<KdbxUuid, List<KdbxObject>> incomingObjects,
+  ) {
+    final revived = _liveAndDeleted(other, localObjects, incomingObjects);
     final droppedHere = [
       for (final record in ctx._deletedObjects)
         if (_isVoid(revived, record)) ...[
@@ -415,7 +522,6 @@ class KdbxBody extends KdbxNode {
       }
     }
 
-    final localObjects = _createObjectIndexWithDuplicates();
     final mergeContext = MergeContext(
       objectIndex: {
         for (final e in localObjects.entries) ...{
@@ -437,7 +543,7 @@ class KdbxBody extends KdbxNode {
         'uuid ${e.key} - see KdbxDao.mergeDuplicateUuidEntries.',
       );
     }
-    for (final e in other._createObjectIndexWithDuplicates().entries) {
+    for (final e in incomingObjects.entries) {
       if (e.value.length > 1) {
         mergeContext.trackWarning(
           'Incoming file carries ${e.value.length} live objects with the same '
@@ -461,19 +567,15 @@ class KdbxBody extends KdbxNode {
     mergeContext._applyGroupMoves(rootGroup);
     _applyDeletions(mergeContext, rootGroup);
     _keepRevived(mergeContext, revived, droppedHere: droppedHere);
+    _validateMerge(localObjects.keys.followedBy(incomingObjects.keys));
 
     _logger.info('Finished merging:\n${mergeContext.debugChanges()}');
-    final incomingObjects = other._createObjectIndex();
     _logger.info(
       'Merged: ${mergeContext.merged} vs. '
       '(local objects: ${mergeContext.objectIndex.length}, '
       'incoming objects: ${incomingObjects.length})',
     );
 
-    // sanity checks
-    if (mergeContext.merged.keys.length != mergeContext.objectIndex.length) {
-      // TODO figure out what went wrong.
-    }
     return mergeContext;
   }
 
@@ -489,13 +591,13 @@ class KdbxBody extends KdbxNode {
   /// nor decide anything, and [_keepRevived] stamps the object so that a
   /// copy still holding one keeps it as well. A newer record is a deletion
   /// made since, and is decided by the usual rules.
-  Map<KdbxUuid, KdbxDeletedObject> _liveAndDeleted(KdbxBody other) {
+  Map<KdbxUuid, KdbxDeletedObject> _liveAndDeleted(
+    KdbxBody other,
+    Map<KdbxUuid, List<KdbxObject>> local,
+    Map<KdbxUuid, List<KdbxObject>> incoming,
+  ) {
     final revived = <KdbxUuid, KdbxDeletedObject>{};
-    for (final body in [this, other]) {
-      if (body.ctx._deletedObjects.isEmpty) {
-        continue;
-      }
-      final live = body._createObjectIndex();
+    for (final (body, live) in [(this, local), (other, incoming)]) {
       for (final record in body.ctx._deletedObjects) {
         if (!live.containsKey(record.uuid)) {
           continue;
