@@ -65,7 +65,10 @@ jobs:
 
       fail-fast: false
     # Keep matrix names and the signing condition independent of the runner label.
-    runs-on: ${{ matrix.os == 'macos-latest' && needs.macos.outputs.runner == 'getmac' && 'getmac' || matrix.os }}
+    # The organization's Default group excludes public repositories.
+    runs-on: >-
+      ${{ matrix.os == 'macos-latest' && needs.macos.outputs.runner == 'getmac'
+          && fromJSON('{"group":"kdbx-getmac","labels":"getmac"}') || matrix.os }}
 
     steps:
     - uses: actions/checkout@v4
