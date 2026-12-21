@@ -49,6 +49,29 @@ void main() {
 
   group('a merge that changes nothing', () {
     test(
+      'absence without a deletion record does not erase a local entry',
+      () async => await withClock(fakeClock, () async {
+        final local = await createBase();
+        final id = entryNamed(local, 'user').uuid;
+        final other = await testUtil.saveAndRead(local);
+        other.deletePermanently(entryNamed(other, 'user'));
+        // Simulate a remote whose deletion records have expired. A two-way
+        // merge cannot distinguish this from a local addition (AuthPass #439).
+        other.body.deletedObjects.clear();
+        final remote = await testUtil.saveAndRead(other);
+        expect(
+          remote.body.rootGroup.getAllEntries().map((e) => e.uuid),
+          isNot(contains(id)),
+        );
+
+        expect(local.merge(remote).totalChanges(), 0);
+        final saved = await testUtil.saveAndRead(local);
+        expect(entryNamed(saved, 'user').uuid, id);
+        expect(saved.body.deletedObjects, isEmpty);
+      }),
+    );
+
+    test(
       'leaves the file clean and reports no changes',
       () async => await withClock(fakeClock, () async {
         final a = await createBase();

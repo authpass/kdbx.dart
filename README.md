@@ -63,6 +63,33 @@ write may not have happened. See `example/kdbx_example.dart`.
 * Supports kdbx v4 with combination with [argon2 ffi](https://github.com/authpass/argon2_ffi)
 * Merging two copies of the same database, for sync
 
+## Checking merge behaviour
+
+`dart test` runs the regression suite and three reproducible randomized
+cases. Each case edits three copies of a KDBX 4 database, delivers the
+other two copies in shuffled order and saves and reopens after each merge.
+It checks the tree, passwords, history and deletion records against the
+generated actions. Once the copies agree, another sync must leave them clean.
+
+For a longer run, choose **Actions → Merge validation → Run workflow** or
+run the following from the package root. The test name includes the seed.
+Use the same Dart SDK to replay a failure.
+
+```sh
+MERGE_CASES=100 dart test -r expanded test/merge/kdbx_merge_properties_test.dart
+MERGE_SEED=42 MERGE_CASES=1 dart test -r expanded test/merge/kdbx_merge_properties_test.dart
+```
+
+The generator advances the clock between operations and moves a subgroup
+between stable parents. Where all three devices change the same entry,
+permanent deletion comes last so the expected history is unambiguous.
+
+Three unresolved cases run separately with
+`dart test test/merge/merge_validation.dart` or the workflow's optional
+regression check. Crossed group moves (#25), simultaneous moves to different
+groups and importing KeePass AutoType (#26) currently fail. Move each test
+into a `_test.dart` file when its fix lands.
+
 # Argon2 support
 
 root directory contains shared libraries (libargon2*) which are built from

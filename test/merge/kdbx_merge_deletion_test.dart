@@ -128,6 +128,9 @@ void main() {
         expect(a.body.deletedObjects.single.deletionTime.get(), deletedAt);
         final event = merge.events.single as MergeObjectDeleted;
         expect(event.deletionTime, deletedAt);
+        final saved = await testUtil.saveAndRead(a);
+        expect(entryNamed(saved, 'user'), isNull);
+        expect(saved.body.deletedObjects.single.deletionTime.get(), deletedAt);
       }),
     );
   });
@@ -161,9 +164,11 @@ void main() {
 
         // the edit used to be removed by the older deletion.
         for (final file in [intoA, intoB]) {
+          final saved = await testUtil.saveAndRead(file);
+          expect(saved.body.deletedObjects, isEmpty);
           expect(
             entryNamed(
-              file,
+              saved,
               'user',
             )?.getString(KdbxKeyCommon.PASSWORD)?.getText(),
             'edited later',
@@ -283,6 +288,26 @@ void main() {
 
   group('a group deleted on one side', () {
     test(
+      'a child added offline after deletion survives the next save',
+      () async => await withClock(fakeClock, () async {
+        final (a, b) = await twoCopies();
+        proceedSeconds(10);
+        b.deletePermanently(groupNamed(b, 'group')!);
+        proceedSeconds(10);
+        final parent = groupNamed(a, 'group')!;
+        final child = testUtil.createEntry(a, parent, 'new', 'offline');
+
+        a.merge(await testUtil.saveAndRead(b));
+        final saved = await testUtil.saveAndRead(a);
+        final kept = entryNamed(saved, 'new')!;
+        expect(kept.uuid, child.uuid);
+        expect(kept.parent!.uuid, parent.uuid);
+        expect(recordUuids(saved), isNot(contains(child.uuid.uuid)));
+        expect(recordUuids(saved), isNot(contains(parent.uuid.uuid)));
+      }),
+    );
+
+    test(
       'keeps what the other side put into it since',
       () async => await withClock(fakeClock, () async {
         final (a, b) = await twoCopies();
@@ -365,6 +390,9 @@ void main() {
         expect(merge.totalChanges(), 0);
         expect(merge.events, isEmpty);
         expect(a.isDirty, isFalse);
+        final saved = await testUtil.saveAndRead(a);
+        expect(saved.body.rootGroup.getAllEntries(), isEmpty);
+        expect(recordUuids(saved), recordUuids(a));
       }),
     );
 
