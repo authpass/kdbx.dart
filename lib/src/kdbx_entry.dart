@@ -161,6 +161,7 @@ extension KdbxEntryInternal on KdbxEntry {
     assertSameUuid(other, 'overwrite');
     overwriteSubNodesFrom(
       overwriteContext,
+      other,
       _overwriteNodes,
       other._overwriteNodes,
     );
@@ -945,10 +946,14 @@ class KdbxEntry extends KdbxObject {
   /// for the reason [_approximateSize] gives.
   ContentHashBuilder _contentExceptAttachmentBytes() {
     final builder = ContentHashBuilder()..addString('entry');
-    for (final node in _overwriteNodes) {
+    final fields = _overwriteNodes;
+    for (final node in fields) {
       builder
         ..addString(node.name)
         ..addString(node.contentText);
+    }
+    for (final element in additionalXml(fields)) {
+      builder.addString(element.toXmlString());
     }
     times.addContentTo(builder);
     final strings = _strings.entries.toList()

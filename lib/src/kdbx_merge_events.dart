@@ -105,8 +105,8 @@ final class MergeLocalVersionKept extends MergeEvent {
       '$runtimeType($object${decidedByContent ? ', decidedByContent' : ''})';
 }
 
-/// The other file moved an entry or group more recently than we did, and it
-/// was moved here too.
+/// A merge changed the parent of an entry or group. Resolving a cycle
+/// between conflicting group moves can place a group at the root.
 ///
 /// Deleting into the recycle bin is such a move, and is reported as one
 /// rather than as a [MergeObjectDeleted]: [to] is then the recycle bin, or a

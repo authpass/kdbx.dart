@@ -153,8 +153,34 @@ extension KdbxObjectInternal on KdbxObject {
     }
   }
 
+  /// Direct child elements the model does not interpret, such as AutoType
+  /// and group CustomData. Never copy a subtree managed by the serializer:
+  /// it can contain protected values, binary references or other objects.
+  List<XmlElement> additionalXml(List<KdbxSubNode<dynamic>> fields) {
+    final handled = {
+      KdbxXml.NODE_UUID,
+      KdbxXml.NODE_PREVIOUS_PARENT_GROUP,
+      'Times',
+      ...fields.map((field) => field.name),
+      if (this is KdbxGroup) ...{
+        KdbxXml.NODE_GROUP,
+        'Entry',
+      } else ...{
+        KdbxXml.NODE_STRING,
+        KdbxXml.NODE_BINARY,
+        KdbxXml.NODE_HISTORY,
+        KdbxXml.NODE_CUSTOM_DATA,
+      },
+    };
+    return node.children
+        .whereType<XmlElement>()
+        .where((element) => !handled.contains(element.name.local))
+        .toList();
+  }
+
   void overwriteSubNodesFrom(
     OverwriteContext overwriteContext,
+    KdbxObject source,
     List<KdbxSubNode<dynamic>> myNodes,
     List<KdbxSubNode<dynamic>> otherNodes,
   ) {
@@ -164,6 +190,15 @@ extension KdbxObjectInternal on KdbxObject {
       if (me.set(other.get())) {
         overwriteContext.trackChange(this, node: me.name);
       }
+    }
+    final ours = additionalXml(myNodes);
+    final theirs = source.additionalXml(otherNodes);
+    String xml(List<XmlElement> nodes) =>
+        nodes.map((element) => element.toXmlString()).join();
+    if (xml(ours) != xml(theirs)) {
+      node.children.removeWhere(ours.contains);
+      node.children.addAll(theirs.map((element) => element.copy()));
+      overwriteContext.trackChange(this, node: 'additional XML');
     }
   }
 }
@@ -432,6 +467,24 @@ abstract class KdbxObject extends KdbxNode {
 
   bool wasMovedAfter(KdbxObject other) =>
       times.locationChanged.get()!.isAfter(other.times.locationChanged.get()!);
+
+  /// Chooses between two different parents of the same object. Prefer the
+  /// root on a tie so replaying a move discarded to break a cycle cannot
+  /// reintroduce it. Otherwise the parent UUID gives both devices one order.
+  @internal
+  bool winsLocationOver(KdbxObject other) {
+    final ours = times.locationChanged.get() ?? DateTimeUtcNode.minDate;
+    final theirs = other.times.locationChanged.get() ?? DateTimeUtcNode.minDate;
+    if (!ours.isAtSameMomentAs(theirs)) {
+      return ours.isAfter(theirs);
+    }
+    final a = parent!;
+    final b = other.parent!;
+    if (a.parent == null || b.parent == null) {
+      return a.parent == null && b.parent != null;
+    }
+    return a.uuid.uuid.compareTo(b.uuid.uuid) > 0;
+  }
 
   /// Takes [other]'s [KdbxTimes.locationChanged] if it is newer than ours.
   ///

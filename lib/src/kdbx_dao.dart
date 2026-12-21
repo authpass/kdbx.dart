@@ -76,6 +76,7 @@ extension KdbxDao on KdbxFile {
           (group) => group.uuid == previousParent,
         ) ??
         body.rootGroup;
+    _checkParent(object, target);
     // A deletion only wins when it is newer than the last change, so a
     // restore in the very second of the deletion - or on a clock behind the
     // one that deleted it - must not be dated before it.
@@ -114,6 +115,18 @@ extension KdbxDao on KdbxFile {
     move(entry, getRecycleBinOrCreate());
   }
 
+  void _checkParent(KdbxObject object, KdbxGroup target) {
+    // A caller can still hold a group a merge removed. Waiting for addEntry
+    // or addGroup to reject it would detach the object or erase its record.
+    if (target.isRemovedByMerge) {
+      throw KdbxObjectRemovedException(target);
+    }
+    if (object is KdbxGroup &&
+        (identical(object, target) || target.isInGroup(object))) {
+      throw ArgumentError('A group cannot contain itself or an ancestor.');
+    }
+  }
+
   void move(KdbxObject kdbxObject, KdbxGroup toGroup) {
     // An object which is not in the tree any more has nowhere to move from:
     // say so, rather than failing on `parent!` below. A merge which applied
@@ -123,6 +136,7 @@ extension KdbxDao on KdbxFile {
         'Unable to move object. Object has no parent, already deleted?',
       );
     }
+    _checkParent(kdbxObject, toGroup);
     // Checked before anything is mutated. [KdbxGroup.addEntry] is the *last*
     // step of the move and throws on a uuid which [toGroup] already holds - by
     // then the object is out of its old group, so the throw would leave it in
