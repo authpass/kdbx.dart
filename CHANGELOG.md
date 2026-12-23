@@ -9,9 +9,14 @@
   order written to the file.
 - `KdbxEntry.renameKey` now keeps the renamed field at its position
   instead of moving it to the end, including for case-only renames.
-- Merge content comparison now includes the field order, so two
+  Renaming a missing field is now a no-op instead of appending a
+  null-valued field.
+- The merge winner decision now includes the field order, so two
   same-second replicas which differ only in field order converge on
-  one order instead of each keeping its own.
+  one order instead of each keeping its own. History revision
+  identity stays order-insensitive, so a copy of the file whose
+  writer laid the fields out differently still recognizes its own
+  revisions.
 
 ## 2.8.0
 

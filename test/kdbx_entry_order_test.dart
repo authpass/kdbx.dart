@@ -58,11 +58,47 @@ void main() {
       expect(keys(), ['Delta', 'Beta', 'Alpha', 'Gamma']);
     });
 
+    test('an empty or all-unknown order changes nothing', () async {
+      final saved = await testUtil.saveAndRead(entry.file);
+      final read = saved.body.rootGroup.entries.first;
+      read.reorderStrings(const []);
+      read.reorderStrings([KdbxKey('Unknown'), KdbxKey('AlsoUnknown')]);
+      expect(read.isDirty, isFalse);
+      expect(read.stringEntries.map((e) => e.key.key), [
+        'Alpha',
+        'Beta',
+        'Gamma',
+        'Delta',
+      ]);
+    });
+
+    test('matches keys by name and keeps the stored spelling', () {
+      entry.reorderStrings([
+        KdbxKey('DELTA'),
+        KdbxKey('delta'),
+        KdbxKey('beta'),
+      ]);
+      expect(keys(), ['Delta', 'Beta', 'Alpha', 'Gamma']);
+    });
+
+    test('records exactly one history revision with the old order', () async {
+      final saved = await testUtil.saveAndRead(entry.file);
+      final read = saved.body.rootGroup.entries.first;
+      read.reorderStrings([KdbxKey('Delta'), KdbxKey('Alpha')]);
+      expect(read.history, hasLength(1));
+      expect(read.history.first.stringEntries.map((e) => e.key.key), [
+        'Alpha',
+        'Beta',
+        'Gamma',
+        'Delta',
+      ]);
+    });
+
     test('leaves an already matching order untouched', () async {
       final saved = await testUtil.saveAndRead(entry.file);
       final read = saved.body.rootGroup.entries.first;
       expect(read.isDirty, isFalse);
-      read.reorderStrings(read.stringEntries.map((e) => e.key).toList());
+      read.reorderStrings(read.stringEntries.map((e) => e.key));
       expect(read.isDirty, isFalse);
     });
   });
@@ -106,9 +142,59 @@ void main() {
         'Delta,Gamma,Beta,Alpha',
       ], contains(orderOf(intoA).join(',')));
     });
+
+    test(
+      'a history revision laid out differently is still the same',
+      () async {
+        final clean = await testUtil.saveAndRead(entry.file);
+        clean.body.rootGroup.entries.first.setString(
+          KdbxKey('Alpha'),
+          PlainValue('a2'),
+        );
+        final withHistory = await testUtil.saveAndRead(clean);
+        expect(withHistory.body.rootGroup.entries.first.history, hasLength(1));
+
+        final a = await testUtil.saveAndRead(withHistory);
+        final b = await testUtil.saveAndRead(withHistory);
+        final revision = b.body.rootGroup.entries.first.history.first;
+        // Simulate a writer which lays fields out differently: the
+        // revision's layout changes, its time and values do not.
+        final revisionTime = revision.times.lastModificationTime.get();
+        revision.reorderStrings(
+          revision.stringEntries.map((e) => e.key).toList().reversed,
+        );
+        revision.times.lastModificationTime.set(revisionTime);
+        final savedB = await testUtil.saveAndRead(b);
+
+        a.merge(savedB);
+        final merged = a.body.rootGroup.entries.first;
+        expect(merged.history, hasLength(1));
+        expect(a.isDirty, isFalse);
+      },
+    );
   });
 
   group('renameKey', () {
+    test('renaming onto an existing field replaces it at its place', () {
+      entry.renameKey(KdbxKey('Alpha'), KdbxKey('Gamma'));
+      expect(keys(), ['Beta', 'Gamma', 'Delta']);
+      expect(entry.getString(KdbxKey('Gamma'))!.getText(), 'a');
+    });
+
+    test('renaming a missing field changes nothing', () async {
+      final saved = await testUtil.saveAndRead(entry.file);
+      final read = saved.body.rootGroup.entries.first;
+      read.renameKey(KdbxKey('Missing'), KdbxKey('NewName'));
+      expect(read.isDirty, isFalse);
+      expect(read.getString(KdbxKey('NewName')), isNull);
+      expect(read.stringEntries.map((e) => e.key.key), [
+        'Alpha',
+        'Beta',
+        'Gamma',
+        'Delta',
+      ]);
+    });
+
     test('keeps the field at its position', () {
       entry.renameKey(KdbxKey('Beta'), KdbxKey('BetaRenamed'));
       expect(keys(), ['Alpha', 'BetaRenamed', 'Gamma', 'Delta']);

@@ -854,7 +854,7 @@ class KdbxEntry extends KdbxObject {
   /// All values, including protected and null ones, are preserved as
   /// they are. The whole reorder is a single modification, and an
   /// [order] which already matches changes (and dirties) nothing.
-  void reorderStrings(List<KdbxKey> order) {
+  void reorderStrings(Iterable<KdbxKey> order) {
     final remaining = Map<KdbxKey, StringValue?>.of(_strings);
     final reordered = <KdbxKey, StringValue?>{};
     for (final key in order) {
@@ -890,9 +890,11 @@ class KdbxEntry extends KdbxObject {
       return;
     }
     if (newKey != oldKey && _strings.containsKey(newKey)) {
-      final value = _strings[oldKey];
-      removeString(oldKey);
-      _strings[newKey] = value;
+      modify(() {
+        final value = _strings[oldKey];
+        _strings.remove(oldKey);
+        _strings[newKey] = value;
+      });
       return;
     }
     modify(() {
@@ -1003,8 +1005,17 @@ class KdbxEntry extends KdbxObject {
   /// Only for *ordering* two versions known to differ. Whether two versions
   /// are the same is [_sameContentAs], which a merge asks of every entry
   /// whose time did not change, and which does not hash attachments.
-  Uint8List get _contentHash {
-    final builder = _contentExceptAttachmentBytes();
+  ///
+  /// By default the field order does not matter, because this also orders
+  /// history revisions, whose identity must survive a copy of the file
+  /// whose writer laid the fields out differently. The merge winner
+  /// decision asks for the order-sensitive variant, see [_mergeWinner].
+  Uint8List get _contentHash => _computeContentHash(fieldOrderMatters: false);
+
+  Uint8List _computeContentHash({required bool fieldOrderMatters}) {
+    final builder = _contentExceptAttachmentBytes(
+      fieldOrderMatters: fieldOrderMatters,
+    );
     for (final binary in _sortedBinaries) {
       builder.addBytes(binary.value.value);
     }
@@ -1012,16 +1023,22 @@ class KdbxEntry extends KdbxObject {
   }
 
   /// Whether this and [other] hold the same content, by the same measure as
-  /// [_contentHash] but without hashing.
+  /// [_contentHash] but without hashing. With [fieldOrderMatters] a
+  /// different field order is different content; history identity passes
+  /// false, the merge winner decision passes true.
   ///
   /// A merge asks this of every entry whose time is the same on both sides,
   /// which on a cold start is nearly all of them, and hashing every
   /// attachment of every one of them made a no-op merge of 40 entries with a
   /// MiB each take over a second. Attachments are compared directly instead,
   /// and not at all when both sides share one [KdbxBinary].
-  bool _sameContentAs(KdbxEntry other) {
-    final ours = _contentExceptAttachmentBytes().takeBytes();
-    final theirs = other._contentExceptAttachmentBytes().takeBytes();
+  bool _sameContentAs(KdbxEntry other, {bool fieldOrderMatters = false}) {
+    final ours = _contentExceptAttachmentBytes(
+      fieldOrderMatters: fieldOrderMatters,
+    ).takeBytes();
+    final theirs = other
+        ._contentExceptAttachmentBytes(fieldOrderMatters: fieldOrderMatters)
+        .takeBytes();
     if (compareContentHashes(ours, theirs) != 0) {
       return false;
     }
@@ -1045,7 +1062,9 @@ class KdbxEntry extends KdbxObject {
   ///
   /// Reads protected values as bytes, without decoding them to a `String`,
   /// for the reason [_approximateSize] gives.
-  ContentHashBuilder _contentExceptAttachmentBytes() {
+  ContentHashBuilder _contentExceptAttachmentBytes({
+    bool fieldOrderMatters = false,
+  }) {
     final builder = ContentHashBuilder()..addString('entry');
     final fields = _overwriteNodes;
     for (final node in fields) {
@@ -1057,13 +1076,19 @@ class KdbxEntry extends KdbxObject {
       builder.addString(element.toXmlString());
     }
     times.addContentTo(builder);
-    // In their stored order, unlike the binaries and custom data below:
-    // since [reorderStrings] the field order is content a user arranged,
-    // so two versions which differ only in order must not compare equal
-    // here, or a merge of same-second replicas would keep each copy's
-    // own order forever.
-    builder.addString('strings ${_strings.length}');
-    for (final string in _strings.entries) {
+    // Sorted by name, unless [fieldOrderMatters]: since [reorderStrings]
+    // the field order is content a user arranged, so the merge winner
+    // decision must see two versions which differ only in order as
+    // different, or same-second replicas would keep each copy's own
+    // order forever. History identity uses the sorted form, so a copy
+    // of the file whose writer laid the fields out differently still
+    // recognizes its own revisions.
+    final strings = fieldOrderMatters
+        ? _strings.entries.toList()
+        : (_strings.entries.toList()
+            ..sort((a, b) => a.key.key.compareTo(b.key.key)));
+    builder.addString('strings ${strings.length}');
+    for (final string in strings) {
       final value = string.value;
       builder.addString(string.key.key);
       if (value is ProtectedValue) {
@@ -1131,7 +1156,9 @@ class KdbxEntry extends KdbxObject {
   /// is not.
   ({bool theirsWins, bool decidedByContent})? _mergeWinner(KdbxEntry other) {
     final sameTime = !other.wasModifiedAfter(this) && !wasModifiedAfter(other);
-    if (sameTime && _sameContentAs(other)) {
+    // Order-sensitive, unlike the history lookups below: a field order
+    // a user arranged is a change a merge has to settle, not identity.
+    if (sameTime && _sameContentAs(other, fieldOrderMatters: true)) {
       return null;
     }
     final weHoldTheirs = _findHistoryEntry(history, other) != null;
@@ -1145,7 +1172,10 @@ class KdbxEntry extends KdbxObject {
         decidedByContent: false,
       );
     }
-    final order = compareContentHashes(other._contentHash, _contentHash);
+    final order = compareContentHashes(
+      other._computeContentHash(fieldOrderMatters: true),
+      _computeContentHash(fieldOrderMatters: true),
+    );
     if (order == 0) {
       // different content with one hash: as good as impossible, and then
       // there is no order to tell them apart by anyway.
