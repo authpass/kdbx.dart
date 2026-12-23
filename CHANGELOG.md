@@ -13,10 +13,10 @@
   null-valued field.
 - The merge winner decision now includes the field order, so two
   same-second replicas which differ only in field order converge on
-  one order instead of each keeping its own. History revision
-  identity stays order-insensitive, so a copy of the file whose
-  writer laid the fields out differently still recognizes its own
-  revisions.
+  one order instead of each keeping its own, whichever order the
+  replicas arrive in. History revision de-duplication stays
+  order-insensitive, so a copy of the file whose writer laid the
+  fields out differently still recognizes its own revisions.
 
 ## 2.8.0
 

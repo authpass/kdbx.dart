@@ -986,15 +986,26 @@ class KdbxEntry extends KdbxObject {
   /// it took the second for the first and dropped it. Content is only
   /// compared for revisions whose time matches, which is rarely more than
   /// one.
+  ///
+  /// History de-duplication passes [fieldOrderMatters] as false, so a
+  /// revision written back in a different field layout is still the same
+  /// revision. The ancestry checks in [_mergeWinner] pass true: whether
+  /// a version was made from another is about that exact version, and an
+  /// order-only variant matching the recorded ancestor would let the
+  /// merge outcome depend on the order replicas arrive in.
   static KdbxEntry? _findHistoryEntry(
     List<KdbxEntry> history,
-    KdbxEntry version,
-  ) {
+    KdbxEntry version, {
+    bool fieldOrderMatters = false,
+  }) {
     final time = version.times.lastModificationTime.get();
     return history.firstWhereOrNull(
       (revision) =>
           revision.times.lastModificationTime.get() == time &&
-          revision._sameContentAs(version),
+          revision._sameContentAs(
+            version,
+            fieldOrderMatters: fieldOrderMatters,
+          ),
     );
   }
 
@@ -1161,8 +1172,10 @@ class KdbxEntry extends KdbxObject {
     if (sameTime && _sameContentAs(other, fieldOrderMatters: true)) {
       return null;
     }
-    final weHoldTheirs = _findHistoryEntry(history, other) != null;
-    final theyHoldOurs = _findHistoryEntry(other.history, this) != null;
+    final weHoldTheirs =
+        _findHistoryEntry(history, other, fieldOrderMatters: true) != null;
+    final theyHoldOurs =
+        _findHistoryEntry(other.history, this, fieldOrderMatters: true) != null;
     if (weHoldTheirs != theyHoldOurs) {
       return (theirsWins: theyHoldOurs, decidedByContent: sameTime);
     }

@@ -179,6 +179,38 @@ void main() {
     });
 
     test(
+      'three same-second order-only replicas converge in any order',
+      () async {
+        final base = await testUtil.saveAndRead(entry.file);
+
+        Future<KdbxFile> replica(List<String> order) async {
+          final copy = await testUtil.saveAndRead(base);
+          final replicaEntry = copy.body.rootGroup.entries.first;
+          replicaEntry.reorderStrings(order.map(KdbxKey.new));
+          replicaEntry.times.lastModificationTime.set(DateTime.utc(2026));
+          return testUtil.saveAndRead(copy);
+        }
+
+        final a = await replica(['Alpha', 'Beta', 'Gamma', 'Delta']);
+        final b = await replica(['Beta', 'Alpha', 'Delta', 'Gamma']);
+        final c = await replica(['Delta', 'Gamma', 'Beta', 'Alpha']);
+
+        Future<List<String>> mergeAll(List<KdbxFile> replicas) async {
+          var result = await testUtil.saveAndRead(replicas.first);
+          for (final other in replicas.skip(1)) {
+            result.merge(await testUtil.saveAndRead(other));
+            result = await testUtil.saveAndRead(result);
+          }
+          return result.body.rootGroup.entries.first.stringEntries
+              .map((e) => e.key.key)
+              .toList();
+        }
+
+        expect(await mergeAll([a, b, c]), await mergeAll([a, c, b]));
+      },
+    );
+
+    test(
       'a history revision laid out differently is still the same',
       () async {
         final clean = await testUtil.saveAndRead(entry.file);
