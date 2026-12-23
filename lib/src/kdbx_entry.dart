@@ -1057,10 +1057,13 @@ class KdbxEntry extends KdbxObject {
       builder.addString(element.toXmlString());
     }
     times.addContentTo(builder);
-    final strings = _strings.entries.toList()
-      ..sort((a, b) => a.key.key.compareTo(b.key.key));
-    builder.addString('strings ${strings.length}');
-    for (final string in strings) {
+    // In their stored order, unlike the binaries and custom data below:
+    // since [reorderStrings] the field order is content a user arranged,
+    // so two versions which differ only in order must not compare equal
+    // here, or a merge of same-second replicas would keep each copy's
+    // own order forever.
+    builder.addString('strings ${_strings.length}');
+    for (final string in _strings.entries) {
       final value = string.value;
       builder.addString(string.key.key);
       if (value is ProtectedValue) {

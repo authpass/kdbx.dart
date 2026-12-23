@@ -67,6 +67,47 @@ void main() {
     });
   });
 
+  group('merge', () {
+    test('same-second replicas converge on one field order', () async {
+      final base = await testUtil.saveAndRead(entry.file);
+      final a = await testUtil.saveAndRead(base);
+      final b = await testUtil.saveAndRead(base);
+      final entryA = a.body.rootGroup.entries.first;
+      final entryB = b.body.rootGroup.entries.first;
+      entryB.reorderStrings([
+        KdbxKey('Delta'),
+        KdbxKey('Gamma'),
+        KdbxKey('Beta'),
+        KdbxKey('Alpha'),
+      ]);
+      // The reorder alone, made in the same second on both devices.
+      final sameTime = DateTime.utc(2026, 1, 1);
+      entryA.times.lastModificationTime.set(sameTime);
+      entryB.times.lastModificationTime.set(sameTime);
+      final savedA = await testUtil.saveAndRead(a);
+      final savedB = await testUtil.saveAndRead(b);
+
+      final intoA = await testUtil.saveAndRead(savedA)
+        ..merge(savedB);
+      final intoB = await testUtil.saveAndRead(savedB)
+        ..merge(savedA);
+
+      List<String> orderOf(KdbxFile file) => file
+          .body
+          .rootGroup
+          .entries
+          .first
+          .stringEntries
+          .map((e) => e.key.key)
+          .toList();
+      expect(orderOf(intoA), orderOf(intoB));
+      expect([
+        'Alpha,Beta,Gamma,Delta',
+        'Delta,Gamma,Beta,Alpha',
+      ], contains(orderOf(intoA).join(',')));
+    });
+  });
+
   group('renameKey', () {
     test('keeps the field at its position', () {
       entry.renameKey(KdbxKey('Beta'), KdbxKey('BetaRenamed'));
