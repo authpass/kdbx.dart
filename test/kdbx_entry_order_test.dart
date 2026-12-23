@@ -30,6 +30,35 @@ void main() {
       expect(entry.getString(KdbxKey('Beta'))!.getText(), 'b');
     });
 
+    test('preserves the value instances and null-text fields', () {
+      final plain = PlainValue('plain');
+      final protected = ProtectedValue.fromString('secret');
+      final empty = PlainValue(null);
+      entry.setString(KdbxKey('Plain'), plain);
+      entry.setString(KdbxKey('Protected'), protected);
+      entry.setString(KdbxKey('Empty'), empty);
+
+      entry.reorderStrings([
+        KdbxKey('Empty'),
+        KdbxKey('Protected'),
+        KdbxKey('Plain'),
+      ]);
+
+      expect(keys(), [
+        'Empty',
+        'Protected',
+        'Plain',
+        'Alpha',
+        'Beta',
+        'Gamma',
+        'Delta',
+      ]);
+      expect(entry.getString(KdbxKey('Plain')), same(plain));
+      expect(entry.getString(KdbxKey('Protected')), same(protected));
+      expect(entry.getString(KdbxKey('Empty')), same(empty));
+      expect(entry.getString(KdbxKey('Empty'))!.getText(), isNull);
+    });
+
     test('survives save and read', () async {
       entry.reorderStrings([
         KdbxKey('Delta'),
@@ -85,6 +114,12 @@ void main() {
       final saved = await testUtil.saveAndRead(entry.file);
       final read = saved.body.rootGroup.entries.first;
       read.reorderStrings([KdbxKey('Delta'), KdbxKey('Alpha')]);
+      expect(read.stringEntries.map((e) => e.key.key), [
+        'Delta',
+        'Alpha',
+        'Beta',
+        'Gamma',
+      ]);
       expect(read.history, hasLength(1));
       expect(read.history.first.stringEntries.map((e) => e.key.key), [
         'Alpha',
@@ -169,6 +204,14 @@ void main() {
         a.merge(savedB);
         final merged = a.body.rootGroup.entries.first;
         expect(merged.history, hasLength(1));
+        // The retained revision is the one we already held, in its
+        // original layout, not the differently laid out copy.
+        expect(merged.history.first.stringEntries.map((e) => e.key.key), [
+          'Alpha',
+          'Beta',
+          'Gamma',
+          'Delta',
+        ]);
         expect(a.isDirty, isFalse);
       },
     );

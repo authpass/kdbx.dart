@@ -1006,9 +1006,9 @@ class KdbxEntry extends KdbxObject {
   /// are the same is [_sameContentAs], which a merge asks of every entry
   /// whose time did not change, and which does not hash attachments.
   ///
-  /// By default the field order does not matter, because this also orders
-  /// history revisions, whose identity must survive a copy of the file
-  /// whose writer laid the fields out differently. The merge winner
+  /// The field order does not matter in this variant, because it also
+  /// orders history revisions, whose identity must survive a copy of the
+  /// file whose writer laid the fields out differently. The merge winner
   /// decision asks for the order-sensitive variant, see [_mergeWinner].
   Uint8List get _contentHash => _computeContentHash(fieldOrderMatters: false);
 
