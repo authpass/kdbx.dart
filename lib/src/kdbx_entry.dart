@@ -846,10 +846,64 @@ class KdbxEntry extends KdbxObject {
     });
   }
 
+  /// Reorders the string fields to match [order].
+  ///
+  /// Fields named in [order] come first, in that sequence; every other
+  /// field follows in its current relative order. Unknown keys are
+  /// ignored and duplicates count once, with their stored spelling kept.
+  /// All values, including protected and null ones, are preserved as
+  /// they are. The whole reorder is a single modification, and an
+  /// [order] which already matches changes (and dirties) nothing.
+  void reorderStrings(List<KdbxKey> order) {
+    final remaining = Map<KdbxKey, StringValue?>.of(_strings);
+    final reordered = <KdbxKey, StringValue?>{};
+    for (final key in order) {
+      final stored = remaining.entries.firstWhereOrNull(
+        (entry) => entry.key == key,
+      );
+      if (stored != null) {
+        reordered[stored.key] = remaining.remove(stored.key);
+      }
+    }
+    reordered.addAll(remaining);
+    if (ListEquality<String>().equals(
+      reordered.keys.map((key) => key.key).toList(),
+      _strings.keys.map((key) => key.key).toList(),
+    )) {
+      return;
+    }
+    modify(() {
+      _strings
+        ..clear()
+        ..addAll(reordered);
+    });
+  }
+
+  /// Renames a string field, keeping it at its current position.
+  ///
+  /// Renaming onto an existing other field keeps the previous behavior
+  /// of replacing that field's value; renaming a missing field changes
+  /// nothing.
   void renameKey(KdbxKey oldKey, KdbxKey newKey) {
-    final value = _strings[oldKey];
-    removeString(oldKey);
-    _strings[newKey] = value;
+    final stored = _strings.keys.toSet().lookup(oldKey);
+    if (stored == null || stored.key == newKey.key) {
+      return;
+    }
+    if (newKey != oldKey && _strings.containsKey(newKey)) {
+      final value = _strings[oldKey];
+      removeString(oldKey);
+      _strings[newKey] = value;
+      return;
+    }
+    modify(() {
+      final renamed = <KdbxKey, StringValue?>{
+        for (final entry in _strings.entries)
+          entry.key == oldKey ? newKey : entry.key: entry.value,
+      };
+      _strings
+        ..clear()
+        ..addAll(renamed);
+    });
   }
 
   void removeString(KdbxKey key) => setString(key, null);

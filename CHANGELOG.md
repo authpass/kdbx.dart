@@ -1,3 +1,15 @@
+## Unreleased
+
+- `KdbxEntry.reorderStrings(order)` reorders an entry's string fields in
+  a single modification: fields named in `order` come first in that
+  sequence, all others follow in their current relative order, and every
+  value (protected and null ones included) is preserved. An order which
+  already matches changes and dirties nothing. This is what editors need
+  to let users arrange custom fields, since the string sequence is the
+  order written to the file.
+- `KdbxEntry.renameKey` now keeps the renamed field at its position
+  instead of moving it to the end, including for case-only renames.
+
 ## 2.8.0
 
 - `KdbxFile.prepareRefresh(bytes)` prepares an exact, in-place refresh of
