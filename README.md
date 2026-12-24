@@ -56,6 +56,15 @@ write may not have happened. See `example/kdbx_example.dart`.
   live entries with one uuid — the residue of a merge bug fixed after 2.5.0.
   `KdbxFile.duplicateUuidsOnOpen` reports such a file on read, and
   `KdbxDao.mergeDuplicateUuidEntries()` repairs it.
+* **New files are kdbx 4.0, and become 4.1 when they need it**: once a group
+  has a tag, an entry has `qualityCheck` off, a custom icon has a name or
+  date, or an item of `KdbxMeta.customData` has a date. A 4.1 file stays 4.1.
+  Setting custom data dates it in 4.1 files only, so that this alone does not
+  change the version. `KdbxFile.header.version` is updated by the next save.
+* **A 3.1 file stays 3.1** until `KdbxFile.upgrade(4)`, even if it holds data
+  of 4.1, for example after a merge. The data is written all the same.
+* **Deleting a custom icon does not change the entries and groups using it.**
+  `customIcon` is null for them, and `icon` applies.
 * **Merge checks the resulting tree before publishing changes.** If merge
   throws, the open file keeps its objects and unsaved edits. A
   `KdbxMergeException` reports a structural problem, such as a missing
@@ -75,7 +84,7 @@ write may not have happened. See `example/kdbx_example.dart`.
 ## Features and bugs
 
 * Supports kdbx v3 with native dart implementation
-* Supports kdbx v4 with combination with [argon2 ffi](https://github.com/authpass/argon2_ffi)
+* Supports kdbx v4 (4.0 and 4.1) with combination with [argon2 ffi](https://github.com/authpass/argon2_ffi)
 * Merging two copies of the same database, for sync
 
 ## Checking merge behaviour

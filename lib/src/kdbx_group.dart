@@ -132,6 +132,11 @@ class KdbxGroup extends KdbxObject {
 
   StringNode get notes => StringNode(this, 'Notes');
 
+  /// The tags of this group, which apply to all entries in it, in the format
+  /// of `KdbxEntry.tags`: separated by `;`. The file will be written as kdbx
+  /// 4.1 if any group has one, unless it is 3.1.
+  StringNode get tags => StringNode(this, KdbxXml.NODE_TAGS);
+
   //  String get name => text('Name') ?? '';
   BooleanNode get expanded => BooleanNode(this, 'IsExpanded');
 
@@ -160,6 +165,7 @@ class KdbxGroup extends KdbxObject {
     final theirsWinsTie =
         !theirsIsNewer &&
         !wasModifiedAfter(other) &&
+        !_sameContentAs(other) &&
         compareContentHashes(other._contentHash, _contentHash) > 0;
     if (theirsIsNewer || theirsWinsTie) {
       _logger.finest('merge: other group was modified $uuid');
@@ -265,6 +271,8 @@ class KdbxGroup extends KdbxObject {
                   (incoming ? otherObj : movedObj).times.locationChanged
                       .get() ??
                   DateTimeUtcNode.minDate,
+              previousParent:
+                  (incoming ? otherObj : movedObj).internalPreviousParent,
             );
           } else if (otherObj.winsLocationOver(movedObj)) {
             // item was moved in the other file, so we have to move it here.
@@ -275,9 +283,13 @@ class KdbxGroup extends KdbxObject {
             // [KdbxDao.move] stamps the move as happening now, but we are
             // only replaying a move which happened in the other file - keep
             // its time, so that a third copy with an even newer move still
-            // wins the next merge.
+            // wins the next merge. And where it came from, which can be
+            // another group than the one it was in here.
             movedObj.times.locationChanged.set(
               otherObj.times.locationChanged.get() ?? DateTimeUtcNode.minDate,
+            );
+            movedObj.internalAdoptPreviousParent(
+              otherObj.internalPreviousParent,
             );
             mergeContext.trackChange(movedObj, debug: 'moved to another group');
             mergeContext.trackEvent(
@@ -332,7 +344,17 @@ class KdbxGroup extends KdbxObject {
   /// A hash of everything a merge copies from one version of this group to
   /// another, except its modification time and its view state, for ordering
   /// two versions from the same second. See `ContentHashBuilder`.
-  Uint8List get _contentHash {
+  Uint8List get _contentHash => _content().build();
+
+  /// Whether both hold the same content, however they spell its defaults.
+  bool _sameContentAs(KdbxGroup other) =>
+      compareContentHashes(
+        _content(ignoreDefaults: true).takeBytes(),
+        other._content(ignoreDefaults: true).takeBytes(),
+      ) ==
+      0;
+
+  ContentHashBuilder _content({bool ignoreDefaults = false}) {
     final builder = ContentHashBuilder()..addString('group');
     final fields = _overwriteNodes;
     for (final node in fields) {
@@ -348,9 +370,12 @@ class KdbxGroup extends KdbxObject {
         ..addString(node.name)
         ..addString(node.contentText);
     }
-    additionalXmlText(fields).forEach(builder.addString);
+    additionalXmlText(
+      fields,
+      ignoreDefaults: ignoreDefaults,
+    ).forEach(builder.addString);
     times.addContentTo(builder);
-    return builder.build();
+    return builder;
   }
 
   void _overwriteFrom(
@@ -371,6 +396,9 @@ class KdbxGroup extends KdbxObject {
       other.times,
       copyLocationChanged: copyLocationChanged,
     );
+    if (copyLocationChanged) {
+      internalAdoptPreviousParent(other.internalPreviousParent);
+    }
   }
 
   @override

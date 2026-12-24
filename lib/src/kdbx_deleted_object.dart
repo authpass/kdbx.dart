@@ -19,6 +19,9 @@ class KdbxDeletedObject extends KdbxNode implements KdbxNodeContext {
 
   // all objects have to have a UUID.
   KdbxUuid get uuid => _uuid.get()!;
+
+  /// The uuid, or null in the broken file of another program.
+  KdbxUuid? get uuidOrNull => _uuid.get();
   UuidNode get _uuid => UuidNode(this, KdbxXml.NODE_UUID);
   DateTimeUtcNode get deletionTime => DateTimeUtcNode(this, 'DeletionTime');
 }

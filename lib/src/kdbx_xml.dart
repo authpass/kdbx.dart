@@ -7,6 +7,7 @@ import 'package:kdbx/src/kdbx_consts.dart';
 import 'package:kdbx/src/kdbx_exceptions.dart';
 import 'package:kdbx/src/kdbx_format.dart';
 import 'package:kdbx/src/kdbx_object.dart';
+import 'package:kdbx/src/kdbx_times.dart';
 import 'package:kdbx/src/utils/byte_utils.dart';
 import 'package:logging/logging.dart';
 import 'package:meta/meta.dart';
@@ -31,12 +32,21 @@ class KdbxXml {
   static const NODE_PREVIOUS_PARENT_GROUP = 'PreviousParentGroup';
   static const NODE_CUSTOM_ICONS = 'CustomIcons';
   static const NODE_CUSTOM_DATA = 'CustomData';
+  static const NODE_TAGS = 'Tags';
+  static const NODE_QUALITY_CHECK = 'QualityCheck';
+
+  /// Used in Times, and since kdbx 4.1 in CustomIcons >> Icon and
+  /// Meta >> CustomData >> Item
+  static const NODE_LAST_MODIFICATION_TIME = 'LastModificationTime';
 
   /// CustomIcons >> Icon
   static const NODE_ICON = 'Icon';
 
   /// CustomIcons >> Icon >> Data
   static const NODE_DATA = 'Data';
+
+  /// CustomIcons >> Icon >> Name
+  static const NODE_NAME = 'Name';
 
   /// Used for objects UUID and CustomIcons
   static const NODE_UUID = 'UUID';
@@ -284,7 +294,7 @@ class BooleanNode extends KdbxSubTextNode<bool?> {
   // tests for files with lower case booleans. It only repairs files written
   // by version 2.8.0 and older. [encode] and [contentText] have to stay.
 
-  /// All elements this library writes as a [BooleanNode], with the name of
+  /// All elements version 2.8.0 wrote as a [BooleanNode], with the name of
   /// the element they are in.
   static const _parentNames = {
     'Expires': 'Times',
@@ -401,18 +411,7 @@ class DateTimeUtcNode extends KdbxSubTextNode<DateTime?> {
       return null;
     }
     try {
-      if (value.contains(':')) {
-        return DateTime.parse(value).toUtc();
-      }
-      // kdbx 4.x uses base64 encoded date.
-      final decoded = base64.decode(value);
-
-      final secondsFrom00 = ReaderHelper(decoded).readUint64();
-
-      return DateTime.fromMillisecondsSinceEpoch(
-        (secondsFrom00 - EpochSeconds) * 1000,
-        isUtc: true,
-      );
+      return _parse(value);
     } catch (e, stackTrace) {
       _logger.severe(
         'Error while parsing time for {$name}: {$value}',
@@ -423,15 +422,50 @@ class DateTimeUtcNode extends KdbxSubTextNode<DateTime?> {
     }
   }
 
-  @override
-  String encode(DateTime? value) {
-    assert(value!.isUtc);
-    if (_ctx.versionMajor >= 4) {
-      // for kdbx v4 we need to support binary/base64
-      return _encodeKdbx4(value!);
+  static DateTime _parse(String value) {
+    if (value.contains(':')) {
+      return DateTime.parse(value).toUtc();
     }
-    return DateTimeUtils.toIso8601StringSeconds(value!);
+    // kdbx 4.x uses base64 encoded date.
+    final decoded = base64.decode(value);
+
+    final secondsFrom00 = ReaderHelper(decoded).readUint64();
+
+    return DateTime.fromMillisecondsSinceEpoch(
+      (secondsFrom00 - EpochSeconds) * 1000,
+      isUtc: true,
+    );
   }
+
+  /// The date in the child [name] of [parent], or null if there is none. Nor
+  /// if it is invalid: an optional date must not stop a file from opening.
+  @internal
+  static DateTime? tryReadFrom(XmlElement parent, String name) {
+    final text = parent.findElements(name).firstOrNull?.innerText.trim() ?? '';
+    if (text.isEmpty) {
+      return null;
+    }
+    try {
+      return KdbxTimes.wholeSecond(_parse(text));
+    } catch (e) {
+      _logger.warning('Ignoring invalid date in ${parent.name.local}.');
+      return null;
+    }
+  }
+
+  /// [value] the way the version of [ctx] spells it, or as text without one.
+  @internal
+  static String encodeFor(KdbxReadWriteContext? ctx, DateTime value) {
+    assert(value.isUtc);
+    if (ctx != null && ctx.versionMajor >= 4) {
+      // for kdbx v4 we need to support binary/base64
+      return _encodeKdbx4(value);
+    }
+    return DateTimeUtils.toIso8601StringSeconds(value);
+  }
+
+  @override
+  String encode(DateTime? value) => encodeFor(_ctx, value!);
 }
 
 class XmlUtils {
@@ -440,6 +474,11 @@ class XmlUtils {
       (node) => node is XmlElement && node.name.local == name,
     );
   }
+
+  /// Whether [element] spells the boolean false. Unlike [BooleanNode] it
+  /// takes anything else for the default, true, like KeePass does.
+  static bool isFalse(XmlElement element) =>
+      element.innerText.trim().toLowerCase() == 'false';
 
   static XmlElement createTextNode(String localName, String value) =>
       createNode(localName, [XmlText(value)]);

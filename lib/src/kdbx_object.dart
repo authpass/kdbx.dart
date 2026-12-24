@@ -273,11 +273,26 @@ extension KdbxObjectInternal on KdbxObject {
 
   /// [additionalXml] as text to compare versions by. The same date must not
   /// make a difference for being spelled the kdbx 3 way in one of them.
-  List<String> additionalXmlText(List<KdbxSubNode<dynamic>> fields) => [
-    for (final element in additionalXml(fields)) ...[
-      _comparableXml(element),
-    ],
+  ///
+  /// With [ignoreDefaults], nor do the tags of a group and the quality check
+  /// of an entry for being written although they are the default. Only to tell
+  /// whether two versions are the same. Which one wins must not depend on it:
+  /// devices with version 2.9.0 have to decide alike, and count them.
+  List<String> additionalXmlText(
+    List<KdbxSubNode<dynamic>> fields, {
+    bool ignoreDefaults = false,
+  }) => [
+    for (final element in additionalXml(fields))
+      if (!ignoreDefaults || !_isDefault(element)) ...[
+        _comparableXml(element),
+      ],
   ];
+
+  static bool _isDefault(XmlElement element) => switch (element.name.local) {
+    KdbxXml.NODE_TAGS => element.innerText.isEmpty,
+    KdbxXml.NODE_QUALITY_CHECK => !XmlUtils.isFalse(element),
+    _ => false,
+  };
 
   static String _comparableXml(XmlElement element) {
     final copy = element.copy();
@@ -407,10 +422,34 @@ abstract class KdbxObject extends KdbxNode {
     };
   }
 
+  /// The group this object was in before it was last moved. A merge takes it
+  /// over together with the move.
   late final UuidNode previousParentGroup = UuidNode(
     this,
-    'PreviousParentGroup',
+    KdbxXml.NODE_PREVIOUS_PARENT_GROUP,
   );
+
+  /// [previousParentGroup], or null for any way to spell that there is none.
+  @internal
+  KdbxUuid? get internalPreviousParent {
+    final uuid = previousParentGroup.get();
+    return uuid == null || uuid.uuid.isEmpty || uuid.isNil ? null : uuid;
+  }
+
+  /// Sets [previousParentGroup] to that of a move made in another file.
+  @internal
+  void internalAdoptPreviousParent(KdbxUuid? uuid) {
+    if (internalPreviousParent == uuid) {
+      return;
+    }
+    modifyStructural(() {
+      if (uuid == null) {
+        previousParentGroup.remove();
+      } else {
+        previousParentGroup.set(uuid);
+      }
+    });
+  }
 
   KdbxCustomIcon? get customIcon =>
       customIconUuid.get()?.let((uuid) => file.body.meta.customIcons[uuid]);
@@ -643,7 +682,12 @@ abstract class KdbxObject extends KdbxNode {
     return a.uuid.uuid.compareTo(b.uuid.uuid) > 0;
   }
 
-  /// Takes [other]'s [KdbxTimes.locationChanged] if it is newer than ours.
+  /// Takes [other]'s [KdbxTimes.locationChanged] if it is newer than ours,
+  /// and [previousParentGroup] with it.
+  ///
+  /// Both files can also hold the same move with a different previous group:
+  /// up to version 2.9.0 a merge did not take it over. Then the greater uuid
+  /// wins, and any wins over none, so that both devices choose alike.
   ///
   /// Both merge directions must do this, whichever way round the *data*
   /// comparison goes. Reconciling it only where the incoming data wins would
@@ -665,12 +709,25 @@ abstract class KdbxObject extends KdbxNode {
     MergeContext mergeContext,
     KdbxObject other,
   ) {
+    final theirs = other.internalPreviousParent;
     if (!other.times.locationChanged.isAfter(times.locationChanged)) {
+      final sameMove =
+          !times.locationChanged.isAfter(other.times.locationChanged) &&
+          parent?.uuid == other.parent?.uuid;
+      final ours = internalPreviousParent?.uuid ?? '';
+      if (sameMove && (theirs?.uuid ?? '').compareTo(ours) > 0) {
+        internalAdoptPreviousParent(theirs);
+        mergeContext.trackChange(
+          this,
+          node: KdbxXml.NODE_PREVIOUS_PARENT_GROUP,
+        );
+      }
       return;
     }
     modifyStructural(
       () => times.locationChanged.set(other.times.locationChanged.get()),
     );
+    internalAdoptPreviousParent(theirs);
     mergeContext.trackChange(this, node: 'LocationChanged');
   }
 

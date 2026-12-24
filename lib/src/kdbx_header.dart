@@ -9,6 +9,7 @@ import 'package:kdbx/src/kdbx_exceptions.dart';
 import 'package:kdbx/src/kdbx_var_dictionary.dart';
 import 'package:kdbx/src/utils/byte_utils.dart';
 import 'package:logging/logging.dart';
+import 'package:meta/meta.dart';
 import 'package:quiver/check.dart';
 import 'package:quiver/core.dart';
 
@@ -610,13 +611,23 @@ class KdbxHeader {
   void writeKdfParameters(VarDictionary kdfParameters) =>
       _setHeaderField(HeaderFields.KdfParameters, kdfParameters.write());
 
+  /// Makes a kdbx 4.0 file 4.1. The version is never lowered again.
+  @internal
+  void internalRequireVersion4_1() {
+    if (version == KdbxVersion.V4) {
+      _version = KdbxVersion.V4_1;
+    }
+  }
+
   void upgrade(int majorVersion) {
     checkArgument(
       majorVersion == KdbxVersion.V4.major,
       message: 'Can only upgrade to 4',
     );
     _logger.info('Upgrading header to $majorVersion');
-    _version = KdbxVersion._(majorVersion, 0);
+    if (version.major != majorVersion) {
+      _version = KdbxVersion._(majorVersion, 0);
+    }
     if (fields[HeaderFields.KdfParameters] == null) {
       _logger.fine('Creating kdf parameters.');
       writeKdfParameters(_createKdfDefaultParameters());
