@@ -271,6 +271,20 @@ extension KdbxObjectInternal on KdbxObject {
         .toList();
   }
 
+  /// [additionalXml] as text to compare versions by. The same date must not
+  /// make a difference for being spelled the kdbx 3 way in one of them.
+  List<String> additionalXmlText(List<KdbxSubNode<dynamic>> fields) => [
+    for (final element in additionalXml(fields)) ...[
+      _comparableXml(element),
+    ],
+  ];
+
+  static String _comparableXml(XmlElement element) {
+    final copy = element.copy();
+    DateTimeUtcNode.convertToKdbx4(copy);
+    return copy.toXmlString();
+  }
+
   void overwriteSubNodesFrom(
     OverwriteContext overwriteContext,
     KdbxObject source,
@@ -286,9 +300,8 @@ extension KdbxObjectInternal on KdbxObject {
     }
     final ours = additionalXml(myNodes);
     final theirs = source.additionalXml(otherNodes);
-    String xml(List<XmlElement> nodes) =>
-        nodes.map((element) => element.toXmlString()).join();
-    if (xml(ours) != xml(theirs)) {
+    if (additionalXmlText(myNodes).join() !=
+        source.additionalXmlText(otherNodes).join()) {
       node.children.removeWhere(ours.contains);
       node.children.addAll(theirs.map((element) => element.copy()));
       overwriteContext.trackChange(this, node: 'additional XML');

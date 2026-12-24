@@ -1083,9 +1083,7 @@ class KdbxEntry extends KdbxObject {
         ..addString(node.name)
         ..addString(node.contentText);
     }
-    for (final element in additionalXml(fields)) {
-      builder.addString(element.toXmlString());
-    }
+    additionalXmlText(fields).forEach(builder.addString);
     times.addContentTo(builder);
     // Sorted by name, unless [fieldOrderMatters]: since [reorderStrings]
     // the field order is content a user arranged, so the merge winner
