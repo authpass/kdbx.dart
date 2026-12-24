@@ -175,10 +175,23 @@ class KdbxReadWriteContext {
   KdbxDeletedObject? findDeletedObject(KdbxUuid uuid) =>
       _deletedObjects.firstWhereOrNull((record) => record.uuid == uuid);
 
+  /// When each uuid with a deletion record was last deleted.
+  Map<KdbxUuid, DateTime> get deletionTimes {
+    final times = <KdbxUuid, DateTime>{};
+    for (final record in _deletedObjects) {
+      final uuid = record.uuidOrNull;
+      final time = record.deletionTime.get() ?? DateTimeUtcNode.minDate;
+      if (uuid != null && !(times[uuid]?.isAfter(time) ?? false)) {
+        times[uuid] = time;
+      }
+    }
+    return times;
+  }
+
   /// Removes every deletion record for [uuid], for an object that is live
   /// again - no file may hold a uuid both live and deleted.
   void removeDeletedObject(KdbxUuid uuid) =>
-      _deletedObjects.removeWhere((record) => record.uuid == uuid);
+      _deletedObjects.removeWhere((record) => record.uuidOrNull == uuid);
 
   T _withMergeRollback<T>(T Function() merge) {
     final binaries = _binaries.toList();
@@ -217,6 +230,19 @@ class KdbxBody extends KdbxNode {
 
   @visibleForTesting
   List<KdbxDeletedObject> get deletedObjects => ctx._deletedObjects;
+
+  /// Whether this holds data which only kdbx 4.1 has. The same as in KeePass
+  /// 2.48, except that revisions count as well. [KdbxObject.previousParentGroup]
+  /// does not need it, and is written to every file.
+  @internal
+  bool get requiresVersion4_1 =>
+      meta.requiresVersion4_1 ||
+      rootGroup.getAllGroups().any(
+        (group) => group.tags.get()?.isNotEmpty ?? false,
+      ) ||
+      rootGroup.getAllEntries().any(
+        (entry) => [entry, ...entry.history].any((e) => !e.qualityCheck),
+      );
 
   /// Every binary the entry tree and its revisions still point at.
   ///
@@ -490,6 +516,9 @@ class KdbxBody extends KdbxNode {
     Map<KdbxUuid, List<KdbxObject>> localObjects,
     Map<KdbxUuid, List<KdbxObject>> incomingObjects,
   ) {
+    // First, while each file still has only its own deletion records.
+    meta.merge(other.meta);
+
     final revived = _liveAndDeleted(other, localObjects, incomingObjects);
     final droppedHere = [
       for (final record in ctx._deletedObjects)
@@ -513,7 +542,7 @@ class KdbxBody extends KdbxNode {
     final incomingDeleted = <KdbxUuid?, KdbxDeletedObject>{};
 
     for (final obj in other.ctx._deletedObjects) {
-      if (_isVoid(revived, obj)) {
+      if (_isVoid(revived, obj) || meta.customIcons.containsKey(obj.uuid)) {
         continue;
       }
       final ours = deleted[obj.uuid];
@@ -568,7 +597,6 @@ class KdbxBody extends KdbxNode {
     // ones to the pool. Importing the whole pool here would bring back
     // attachments of pruned revisions on every sync after a save (#35).
     final previousBinaryCount = ctx._binaries.length;
-    meta.merge(other.meta);
     rootGroup.merge(mergeContext, other.rootGroup);
     mergeContext._applyGroupMoves(rootGroup);
     _applyDeletions(mergeContext, rootGroup);
@@ -968,7 +996,11 @@ class MergeContext implements OverwriteContext {
   /// Preferred locations for groups whose parents disagree. These are all
   /// objects in the receiving file, including newly imported parents.
   @internal
-  final groupMoves = <KdbxGroup, ({KdbxGroup parent, DateTime time})>{};
+  final groupMoves =
+      <
+        KdbxGroup,
+        ({KdbxGroup parent, DateTime time, KdbxUuid? previousParent})
+      >{};
 
   void _applyGroupMoves(KdbxGroup root) {
     // Follow the proposed parent links before changing the tree. Each
@@ -989,7 +1021,12 @@ class MergeContext implements OverwriteContext {
             }
             return a.uuid.uuid.compareTo(b.uuid.uuid) < 0 ? a : b;
           });
-          groupMoves[oldest] = (parent: root, time: groupMoves[oldest]!.time);
+          final move = groupMoves[oldest]!;
+          groupMoves[oldest] = (
+            parent: root,
+            time: move.time,
+            previousParent: move.previousParent,
+          );
           trackWarning(
             'Conflicting group moves: kept ${oldest.uuid} at the root.',
           );
@@ -1017,12 +1054,15 @@ class MergeContext implements OverwriteContext {
       if (from != to) {
         group.file.move(group, to);
         group.times.locationChanged.set(move.time);
+        group.internalAdoptPreviousParent(move.previousParent);
         trackChange(group, debug: 'moved to another group');
         trackEvent(MergeObjectMoved(group, from: from, to: to));
-      } else if (move.time != group.times.locationChanged.get()) {
+      } else if (move.time != group.times.locationChanged.get() ||
+          move.previousParent != group.internalPreviousParent) {
         group.modifyStructural(
           () => group.times.locationChanged.set(move.time),
         );
+        group.internalAdoptPreviousParent(move.previousParent);
         trackChange(group, node: 'LocationChanged');
       }
     }
@@ -1257,11 +1297,23 @@ class KdbxFormat {
     file.internalInvalidateRefresh();
     return file.saveLock.synchronized(() async {
       final savedAt = TimeSequence.now();
-      final bytes = await _saveSynchronized(file);
+      final raisedVersion =
+          file.body.requiresVersion4_1 &&
+          file.header.internalRequireVersion4_1();
+      final T ret;
+      try {
+        final bytes = await _saveSynchronized(file);
 
-      _logger.fine('Saving bytes.');
-      final ret = await saveBytes(bytes);
-      _logger.fine('Saved bytes.');
+        _logger.fine('Saving bytes.');
+        ret = await saveBytes(bytes);
+        _logger.fine('Saved bytes.');
+      } catch (_) {
+        // The stored file is still 4.0, and may not need 4.1 next time.
+        if (raisedVersion) {
+          file.header.internalRevertToVersion4();
+        }
+        rethrow;
+      }
 
       file.onSaved(savedAt);
       return ret;
