@@ -1,3 +1,11 @@
+## Unreleased
+
+- Booleans are written as `True` and `False`, like KeePass does. It does not
+  recognize the lower case spelling used before: entries set to expire never
+  did, a disabled recycle bin was enabled and collapsed groups were expanded.
+  Existing files are corrected the next time they are saved. Opening one does
+  not mark it as changed, and merging with older versions works as before.
+
 ## 2.8.0
 
 - `KdbxFile.prepareRefresh(bytes)` prepares an exact, in-place refresh of
