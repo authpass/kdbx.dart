@@ -1605,9 +1605,6 @@ class KdbxFormat {
             .where((el) => el.getAttributeBool(KdbxXml.ATTR_PROTECTED))) {
       try {
         final pw = gen.decryptBase64(el.text.trim());
-        if (pw == null) {
-          continue;
-        }
         KdbxFile.protectedValues[el] = ProtectedValue.fromString(pw);
       } catch (e, stackTrace) {
         final stringKey = el.parentElement!

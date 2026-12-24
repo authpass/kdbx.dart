@@ -1038,6 +1038,12 @@ class KdbxEntry extends KdbxObject {
   /// different field order is different content; history identity passes
   /// false, the merge winner decision passes true.
   ///
+  /// Unlike for the hash, an empty string is an empty string, protected or
+  /// not. Up to version 2.9.0 a save wrote empty protected strings without
+  /// their protection, while other programs protect every password again.
+  /// Telling the two apart made every such round a merge conflict, which
+  /// added a revision to the history.
+  ///
   /// A merge asks this of every entry whose time is the same on both sides,
   /// which on a cold start is nearly all of them, and hashing every
   /// attachment of every one of them made a no-op merge of 40 entries with a
@@ -1046,9 +1052,13 @@ class KdbxEntry extends KdbxObject {
   bool _sameContentAs(KdbxEntry other, {bool fieldOrderMatters = false}) {
     final ours = _contentExceptAttachmentBytes(
       fieldOrderMatters: fieldOrderMatters,
+      emptyStringsAlike: true,
     ).takeBytes();
     final theirs = other
-        ._contentExceptAttachmentBytes(fieldOrderMatters: fieldOrderMatters)
+        ._contentExceptAttachmentBytes(
+          fieldOrderMatters: fieldOrderMatters,
+          emptyStringsAlike: true,
+        )
         .takeBytes();
     if (compareContentHashes(ours, theirs) != 0) {
       return false;
@@ -1075,6 +1085,7 @@ class KdbxEntry extends KdbxObject {
   /// for the reason [_approximateSize] gives.
   ContentHashBuilder _contentExceptAttachmentBytes({
     bool fieldOrderMatters = false,
+    bool emptyStringsAlike = false,
   }) {
     final builder = ContentHashBuilder()..addString('entry');
     final fields = _overwriteNodes;
@@ -1100,14 +1111,17 @@ class KdbxEntry extends KdbxObject {
     for (final string in strings) {
       final value = string.value;
       builder.addString(string.key.key);
-      if (value is ProtectedValue) {
+      if (value is ProtectedValue && value.valueLength > 0) {
         builder
           ..addString('protected')
           ..addBytes(value.binaryValue);
       } else {
+        // Up to version 2.9.0 an empty protected string was read as null, and
+        // devices with those versions have to settle a conflict alike.
+        final text = value is ProtectedValue ? null : value?.getText();
         builder
           ..addString('plain')
-          ..addString(value?.getText());
+          ..addString(emptyStringsAlike ? text ?? '' : text);
       }
     }
     final binaries = _sortedBinaries;

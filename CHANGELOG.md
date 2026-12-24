@@ -1,3 +1,11 @@
+## Unreleased
+
+- An empty protected string, like the password of an entry without one, stays
+  protected. It was read as null and saved without its protection. Merging
+  then took unchanged entries for different ones. If KeePass or KeePassXC used
+  the same file, this could add a revision to their history again and again.
+  `KdbxEntry.getString` now returns an empty `ProtectedValue` for them.
+
 ## 2.9.0
 
 - Upgrading a file from kdbx 3.1 to 4 now converts all dates. Those not
