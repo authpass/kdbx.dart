@@ -449,7 +449,7 @@ class KdbxBody extends KdbxNode {
       for (final object in local.values.expand((objects) => objects)) ...[
         object,
         object.times,
-        if (object is KdbxEntry) ...[object.customData],
+        if (object is KdbxEntry) ...[object.customData, ...object.history],
       ],
     ];
     return rootGroup.file.internalRunMerge(() {

@@ -53,7 +53,8 @@ void main() {
   /// the same time, as if another program had written one of them.
   Future<List<KdbxFile>> copies(StringValue a, StringValue b) async {
     final file = util.createEmptyFile();
-    util.createEntry(file, file.body.rootGroup, 'user', 'other');
+    final group = file.createGroup(parent: file.body.rootGroup, name: '1');
+    util.createEntry(file, group, 'user', 'other');
     final bytes = await file.save();
     final result = <KdbxFile>[];
     for (final value in [a, b]) {
@@ -67,6 +68,22 @@ void main() {
     return result;
   }
 
+  /// Like [copies], but the password was changed since, on both alike.
+  Future<List<KdbxFile>> changedCopies(StringValue a, StringValue b) async {
+    final result = <KdbxFile>[];
+    for (final file in await copies(a, b)) {
+      entryOf(file).setString(
+        KdbxKeyCommon.PASSWORD,
+        ProtectedValue.fromString('changed'),
+      );
+      result.add(await util.saveAndRead(file));
+    }
+    return result;
+  }
+
+  StringValue? inRevision(KdbxFile file) =>
+      entryOf(file).history.single.getString(KdbxKeyCommon.PASSWORD);
+
   for (final (name, a, b) in [
     ('protected into plain', plain, protected),
     ('plain into protected', protected, plain),
@@ -78,9 +95,57 @@ void main() {
         expect(result.totalChanges(), 0);
         expect(into.isDirty, isFalse);
         expect(entryOf(into).history, isEmpty);
+
+        // The next save writes it like the other file, or version 2.9.0
+        // would take it for another version of the entry.
+        final saved = entryOf(await util.saveAndRead(into));
+        expect(saved.getString(KdbxKeyCommon.PASSWORD), b);
+      });
+    });
+
+    test('merging one in a revision, $name, is no change', () async {
+      await withClock(clock, () async {
+        final [into, from] = await changedCopies(a, b);
+        expect([inRevision(into), inRevision(from)], [a, b]);
+        final result = into.merge(from);
+        expect(result.totalChanges(), 0);
+        expect(into.isDirty, isFalse);
+        expect(inRevision(await util.saveAndRead(into)), b);
       });
     });
   }
+
+  test('a merge which fails leaves empty strings as they were', () async {
+    await withClock(clock, () async {
+      final [into, from] = await changedCopies(protected, plain);
+      // merged after the group with the entry.
+      final broken = from.createGroup(
+        parent: from.body.rootGroup,
+        name: 'broken',
+      );
+      broken.node.children.add(
+        XmlDocument.parse(
+          '<EnableSearching>bad</EnableSearching>',
+        ).rootElement.copy(),
+      );
+      expect(
+        () => into.merge(from),
+        throwsA(isA<KdbxCorruptedFileException>()),
+      );
+      expect(inRevision(into), protected);
+    });
+  });
+
+  test('an empty protected title is not used as the label', () async {
+    final file = util.createEmptyFile();
+    final entry = util.createEntry(file, file.body.rootGroup, 'user', '');
+    entry.setString(KdbxKeyCommon.TITLE, protected);
+    entry.setString(KdbxKeyCommon.URL, PlainValue('https://example.com'));
+    expect(
+      entryOf(await util.saveAndRead(file)).label,
+      'https://example.com',
+    );
+  });
 
   test('an empty and another string of the same second differ', () async {
     await withClock(clock, () async {

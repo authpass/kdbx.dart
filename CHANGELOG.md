@@ -5,6 +5,9 @@
   then took unchanged entries for different ones. If KeePass or KeePassXC used
   the same file, this could add a revision to their history again and again.
   `KdbxEntry.getString` now returns an empty `ProtectedValue` for them.
+  If the other file holds the same entry with an unprotected empty string, the
+  next save writes it like that, so that older versions of this library do not
+  take it for a different one.
 
 ## 2.9.0
 
