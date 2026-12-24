@@ -316,6 +316,22 @@ void main() {
     }
   });
 
+  test('an edit of custom data wins over an untouched copy', () async {
+    final base = await rewriteSettings(
+      await baseFile(),
+      // the greater value, and it could be from any program.
+      (meta) => writeCustomData(meta, [itemXml('key', 'z-old')]),
+    );
+    final (a, b) = await edited(
+      base,
+      (file) => file.body.meta.customData['key'] = 'a-new',
+      (file) => entryOf(file).setString(KdbxKeyCommon.URL, PlainValue('url')),
+    );
+    final result = await mergeBothWays(a, b);
+    expect(customDataIn(result)['key']!.$1, 'a-new');
+    expect(result.header.version, KdbxVersion.V4_1);
+  });
+
   test('a date with a fraction of a second is merged only once', () async {
     final base = await baseFile();
     final a = await rewriteSettings(base, (meta) {

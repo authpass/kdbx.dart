@@ -59,13 +59,13 @@ write may not have happened. See `example/kdbx_example.dart`.
 * **New files are kdbx 4.0, and become 4.1 when they need it**: once a group
   has a tag, an entry has `qualityCheck` off, a custom icon has a name or
   date, or an item of `KdbxMeta.customData` has a date. A 4.1 file stays 4.1.
-  Setting custom data dates it in 4.1 files, or if the item has a date
-  already, so that this alone does not change the version.
   `KdbxFile.header.version` is updated by the next save.
-* **Custom data of the database without dates can lose an edit.** If two files
-  hold different values and neither says which is newer, merge picks one which
-  is the same on all devices, but may be the older one. A value with a date
-  wins over one without.
+* **`meta.customData[key] = value` makes a 4.0 file 4.1**, because it dates the
+  item, like KeePass does. For a value which is no reason for that, like a
+  counter, use `setKeepingVersion(key, value)`: it adds no date to older
+  files. The price is that merge then cannot tell which value is newer. It
+  picks one which is the same on all devices, but may be the older one. A
+  value with a date wins over one without.
 * **A 3.1 file stays 3.1** until `KdbxFile.upgrade(4)`, even if it holds data
   of 4.1, for example after a merge. The data is written all the same.
 * **Deleting a custom icon does not change the entries and groups using it.**

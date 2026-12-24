@@ -33,7 +33,7 @@ void main() {
     file.body.meta.addCustomIcon(
       KdbxCustomIcon(uuid: uuid, data: Uint8List.fromList([1, 2, 3])),
     );
-    file.body.meta.customData['old'] = 'value';
+    file.body.meta.customData.setKeepingVersion('old', 'value');
     return at(DateTime.utc(2020), () => util.saveAndRead(file));
   }
 
@@ -317,30 +317,44 @@ void main() {
       expect(deletionsIn(restored), isEmpty);
     });
 
-    test('custom data in a 4.0 file adds no date', () async {
-      final file = await plainFile();
-      file.body.meta.customData['old'] = 'changed';
-      file.body.meta.customData['new'] = 'added';
-      final saved = await util.saveAndRead(file);
-      expect(customDataIn(saved), {
-        'old': ('changed', null),
-        'new': ('added', null),
+    for (final (name, header, version) in [
+      ('3.1', KdbxHeader.createV3, KdbxVersion.V3_1),
+      ('4.0', KdbxHeader.createV4, KdbxVersion.V4_1),
+    ]) {
+      test('custom data in a $name file sets its date', () async {
+        final file = await plainFile(header: header());
+        at(later, () {
+          file.body.meta.customData['old'] = 'changed';
+          file.body.meta.customData['new'] = 'added';
+        });
+        final saved = await util.saveAndRead(file);
+        expect(customDataIn(saved), {
+          'old': ('changed', later),
+          'new': ('added', later),
+        });
+        expect(saved.header.version, version);
       });
+    }
+
+    test('custom data to the same value is no change', () async {
+      final file = await plainFile();
+      file.body.meta.customData['old'] = 'value';
+      expect(file.isDirty, isFalse);
+      final saved = await util.saveAndRead(file);
+      expect(customDataIn(saved), {'old': ('value', null)});
       expect(saved.header.version, KdbxVersion.V4);
     });
 
-    test('custom data in a 4.1 file updates its date', () async {
+    test('custom data updates its date, whatever the clock says', () async {
       final file = await fullFile();
       at(later, () {
         final data = file.body.meta.customData;
         data['dated'] = 'a';
         data['undated'] = 'changed';
-        data['new'] = 'added';
       });
       expect(customDataIn(await util.saveAndRead(file)), {
         'dated': ('a', time),
         'undated': ('changed', later),
-        'new': ('added', later),
       });
       at(DateTime.utc(2000), () {
         file.body.meta.customData['dated'] = 'changed';
@@ -349,6 +363,40 @@ void main() {
         'changed',
         time.add(const Duration(seconds: 1)),
       ));
+    });
+
+    for (final (name, header, version) in [
+      ('3.1', KdbxHeader.createV3, KdbxVersion.V3_1),
+      ('4.0', KdbxHeader.createV4, KdbxVersion.V4),
+    ]) {
+      test('custom data can keep the version of a $name file', () async {
+        final file = await plainFile(header: header());
+        file.body.meta.customData
+          ..setKeepingVersion('old', 'changed')
+          ..setKeepingVersion('new', 'added');
+        expect(file.isDirty, isTrue);
+        final saved = await util.saveAndRead(file);
+        expect(customDataIn(saved), {
+          'old': ('changed', null),
+          'new': ('added', null),
+        });
+        expect(saved.header.version, version);
+      });
+    }
+
+    test('custom data keeping the version has a date in 4.1', () async {
+      final file = await fullFile();
+      at(later, () {
+        file.body.meta.customData
+          ..setKeepingVersion('dated', 'changed')
+          ..setKeepingVersion('undated', 'changed')
+          ..setKeepingVersion('new', 'added');
+      });
+      expect(customDataIn(await util.saveAndRead(file)), {
+        'dated': ('changed', later),
+        'undated': ('changed', later),
+        'new': ('added', later),
+      });
     });
 
     test('custom data of an entry adds no date', () async {
@@ -382,6 +430,14 @@ void main() {
         (file) => groupOf(file).tags
           ..set('tag')
           ..set(null),
+      ),
+      'custom data': (
+        KdbxVersion.V4_1,
+        (file) => file.body.meta.customData['key'] = 'value',
+      ),
+      'custom data which keeps the version': (
+        KdbxVersion.V4,
+        (file) => file.body.meta.customData.setKeepingVersion('key', 'value'),
       ),
       'the tags of a group': (
         KdbxVersion.V4_1,

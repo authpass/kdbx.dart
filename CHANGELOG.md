@@ -8,12 +8,14 @@
   - `KdbxEntry.qualityCheck`
   - `KdbxCustomIcon.name` and `lastModificationTime`
   - `KdbxMeta.setCustomIconName` and `deleteCustomIcon`
-  - `KdbxCustomData.lastModificationTime(key)`
+  - `KdbxCustomData.lastModificationTime(key)` and `setKeepingVersion`
 - A 4.0 file is written as 4.1 once a group has a tag, the quality check of an
   entry is off, a custom icon has a name or date, or custom data of the
   database has a date. A 4.1 file stays 4.1, and a 3.1 file stays 3.1.
-- Setting custom data of the database updates its date in 4.1 files. In others
-  it adds none, since that alone would turn them into 4.1.
+- Setting custom data of the database (`meta.customData[key] = value`) now
+  dates it, like KeePass does, so **a 4.0 file becomes 4.1**. For a value
+  which is no reason for that, like a counter, use
+  `meta.customData.setKeepingVersion(key, value)`.
 - Merging keeps the newer version of a custom icon and of each item of custom
   data. Deleted icons stay deleted. They used to come back.
 - Merging takes over the previous parent group along with a move. It used to
