@@ -348,9 +348,7 @@ class KdbxGroup extends KdbxObject {
         ..addString(node.name)
         ..addString(node.contentText);
     }
-    for (final element in additionalXml(fields)) {
-      builder.addString(element.toXmlString());
-    }
+    additionalXmlText(fields).forEach(builder.addString);
     times.addContentTo(builder);
     return builder.build();
   }

@@ -7,6 +7,8 @@ import 'package:kdbx/kdbx.dart';
 /// A bitmask that limits an integer to 32 bits.
 const mask32 = 0xFFFFFFFF;
 
+const _twoTo32 = 0x100000000;
+
 /// The number of bytes in a 32-bit word.
 const bytesPerWord = 4;
 
@@ -116,8 +118,8 @@ class ReaderHelperDartWeb extends ReaderHelper {
   int readUint64() {
     final lo = readUint32();
     final hi = readUint32();
-    print('lo: $lo / hi: $hi ---- ');
-    return (hi << 32) + lo;
+    // Not `hi << 32`: shifts are 32 bit in JavaScript, and yield 0 here.
+    return hi * _twoTo32 + lo;
   }
 
   @override
@@ -196,8 +198,9 @@ class WriterHelperDartWeb extends WriterHelper {
     lengthWriter?.call(8);
 
     const endian = Endian.little;
-    final highBits = value >> 32;
     final lowBits = value & mask32;
+    // Not `value >> 32`, see [ReaderHelperDartWeb.readUint64].
+    final highBits = (value - lowBits) ~/ _twoTo32;
     final byteData = ByteData(8);
     if (endian == Endian.big) {
       byteData.setUint32(0, highBits, endian);

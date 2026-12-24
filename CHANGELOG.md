@@ -1,5 +1,14 @@
 ## Unreleased
 
+- Upgrading a file from kdbx 3.1 to 4 now converts all dates. Those not
+  changed since kept the text form of kdbx 3, and KeePass refused to open
+  the file. This very likely explains authpass/authpass#335. Files which
+  were already upgraded are repaired the next time they are saved. Opening
+  one does not mark it as changed. Dates keep their value, to the second.
+- kdbx 4 files without compression can be read. Upgrading an uncompressed
+  3.1 file used to write one which this library could not open again.
+- Fixed dates of kdbx 4 files on the web, where they were read and written
+  wrong by many centuries. Wrong dates already saved there stay wrong.
 - Booleans are written as `True` and `False`, like KeePass does. It does not
   recognize the lower case spelling used before: entries set to expire never
   did, a disabled recycle bin was enabled and collapsed groups were expanded.

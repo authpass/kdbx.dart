@@ -327,6 +327,63 @@ class DateTimeUtcNode extends KdbxSubTextNode<DateTime?> {
 
   static const EpochSeconds = 62135596800;
 
+  /// The names of all elements which hold a date, here and in the parts of
+  /// a file this library only carries along.
+  static const _elementNames = {
+    'CreationTime',
+    'LastModificationTime',
+    'LastAccessTime',
+    'ExpiryTime',
+    'LocationChanged',
+    'DeletionTime',
+    'SettingsChanged',
+    'DatabaseNameChanged',
+    'DatabaseDescriptionChanged',
+    'DefaultUserNameChanged',
+    'MasterKeyChanged',
+    'RecycleBinChanged',
+    'EntryTemplatesGroupChanged',
+  };
+
+  /// Rewrites the dates in and below [element] which are ISO 8601 text, as
+  /// in kdbx 3, to the binary form kdbx 4 requires.
+  ///
+  /// [set] only encodes the dates it changes. The others keep the text they
+  /// were read with, through an upgrade as well - KeePass cannot open such a
+  /// file. Goes by the name of the element, so that text of the user's which
+  /// looks like a date is left alone.
+  ///
+  /// Only for copies about to be written or compared: this is no change to
+  /// the database, and marks nothing dirty.
+  @internal
+  static void convertToKdbx4(XmlElement element) {
+    final dates = [element, ...element.descendants]
+        .whereType<XmlElement>()
+        .where(
+          (el) =>
+              _elementNames.contains(el.name.local) &&
+              el.innerText.contains(':'),
+        );
+    for (final el in dates.toList()) {
+      final date = DateTime.tryParse(el.innerText.trim());
+      if (date == null) {
+        // Refusing to save the database over it would be worse.
+        _logger.warning('Leaving invalid date in ${el.name.local}.');
+        continue;
+      }
+      el.children
+        ..clear()
+        ..add(XmlText(_encodeKdbx4(date)));
+    }
+  }
+
+  static String _encodeKdbx4(DateTime value) {
+    final secondsFrom00 = (value.millisecondsSinceEpoch ~/ 1000) + EpochSeconds;
+    return base64.encode(
+      (WriterHelper()..writeUint64(secondsFrom00)).output.toBytes(),
+    );
+  }
+
   KdbxReadWriteContext get _ctx => (node as KdbxNodeContext).ctx;
   static final minDate = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
 
@@ -345,7 +402,7 @@ class DateTimeUtcNode extends KdbxSubTextNode<DateTime?> {
     }
     try {
       if (value.contains(':')) {
-        return DateTime.parse(value);
+        return DateTime.parse(value).toUtc();
       }
       // kdbx 4.x uses base64 encoded date.
       final decoded = base64.decode(value);
@@ -371,12 +428,7 @@ class DateTimeUtcNode extends KdbxSubTextNode<DateTime?> {
     assert(value!.isUtc);
     if (_ctx.versionMajor >= 4) {
       // for kdbx v4 we need to support binary/base64
-      final secondsFrom00 =
-          (value!.millisecondsSinceEpoch ~/ 1000) + EpochSeconds;
-      final encoded = base64.encode(
-        (WriterHelper()..writeUint64(secondsFrom00)).output.toBytes(),
-      );
-      return encoded;
+      return _encodeKdbx4(value!);
     }
     return DateTimeUtils.toIso8601StringSeconds(value!);
   }

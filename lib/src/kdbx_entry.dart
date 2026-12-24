@@ -999,9 +999,7 @@ class KdbxEntry extends KdbxObject {
         ..addString(node.name)
         ..addString(node.contentText);
     }
-    for (final element in additionalXml(fields)) {
-      builder.addString(element.toXmlString());
-    }
+    additionalXmlText(fields).forEach(builder.addString);
     times.addContentTo(builder);
     final strings = _strings.entries.toList()
       ..sort((a, b) => a.key.key.compareTo(b.key.key));
