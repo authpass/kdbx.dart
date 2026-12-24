@@ -2,9 +2,12 @@
 library;
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:kdbx/kdbx.dart';
+import 'package:kdbx/src/internal/consts.dart';
 import 'package:kdbx/src/kdbx_header.dart';
+import 'package:kdbx/src/utils/byte_utils.dart';
 import 'package:logging/logging.dart';
 import 'package:test/test.dart';
 
@@ -133,6 +136,56 @@ void main() {
       expect(output, isNotNull);
       File('test_output_chacha20.kdbx').writeAsBytesSync(output);
     });
+  });
+  group('Without compression', () {
+    // Compresses to almost nothing, so the size of a file shows whether it
+    // was. More than one of the 1 MiB blocks which the content is split into.
+    final notes = 'a' * (1024 * 1024 + 100);
+    final attachment = Uint8List.fromList(List.generate(256, (i) => i));
+
+    for (final cipher in [Cipher.aes, Cipher.chaCha20]) {
+      test('writes what the header says and reads it, $cipher', () async {
+        final file = testUtil.createEmptyFile();
+        file.header.cipher = cipher;
+        final entry = _createEntry(
+          file,
+          file.body.rootGroup,
+          'user1',
+          'LoremIpsum',
+        );
+        entry.setString(KdbxKey('Notes'), PlainValue(notes));
+        entry.createBinary(
+          isProtected: true,
+          name: 'bytes.bin',
+          bytes: attachment,
+        );
+        expect(file.header.compression, Compression.gzip);
+        expect(await file.save(), hasLength(lessThan(notes.length ~/ 10)));
+
+        file.header.fields[HeaderFields.CompressionFlags] = HeaderField(
+          HeaderFields.CompressionFlags,
+          WriterHelper.singleUint32Bytes(0),
+        );
+        // The second round saves a file which was read without compression.
+        var current = file;
+        for (var round = 0; round < 2; round++) {
+          final bytes = await current.save();
+          expect(bytes, hasLength(greaterThan(notes.length)));
+
+          current = await testUtil.readKdbxFileBytes(bytes);
+          expect(current.header.version, KdbxVersion.V4);
+          expect(current.header.cipher, cipher);
+          expect(current.header.compression, Compression.none);
+          final read = current.body.rootGroup.entries.single;
+          expect(read.getString(KdbxKey('Notes'))!.getText(), notes);
+          expect(
+            read.getString(KdbxKeyCommon.PASSWORD)!.getText(),
+            'LoremIpsum',
+          );
+          expect(read.binaryEntries.single.value.value, attachment);
+        }
+      });
+    }
   });
   group('recycle bin test', () {
     test('empty recycle bin with "zero" uuid', () async {
