@@ -116,6 +116,7 @@ abstract class KdbxSubTextNode<T> extends KdbxSubNode<T?> {
   }
 
   /// The value as [set] would write it, and an absent value as an empty one.
+  /// Only [BooleanNode] spells it differently.
   ///
   /// This is what a content hash has to read, rather than [get] or the text
   /// in the file, because it is the only form a merge carries over exactly.
@@ -123,7 +124,7 @@ abstract class KdbxSubTextNode<T> extends KdbxSubNode<T?> {
   /// that took over a version without the element holds an empty one, and
   /// [get] then answers an empty value on one device and `null` on the
   /// other for the same content. The text in the file differs the other way
-  /// round: `True` from KeePass is `true` once it has been through [set].
+  /// round: the same value can be spelled `True` or `true`.
   /// And not every value has a `toString` that says what it holds.
   @override
   @internal
@@ -268,7 +269,57 @@ class BooleanNode extends KdbxSubTextNode<bool?> {
   }
 
   @override
-  String encode(bool? value) => value! ? 'true' : 'false';
+  String encode(bool? value) =>
+      value! ? KdbxXml.VALUE_TRUE : KdbxXml.VALUE_FALSE;
+
+  /// Lower case, which is how [encode] spelled it up to version 2.8.0. It
+  /// must stay that way: content hashes decide between two versions from the
+  /// same second, and devices with older versions have to decide alike.
+  @override
+  @internal
+  String get contentText => get()?.toString() ?? '';
+
+  // TODO: Delete by 2027-12-24 at the latest: [_parentNames],
+  // [convertToKeePassSpelling], its call in `KdbxBody.generateXml` and the
+  // tests for files with lower case booleans. It only repairs files written
+  // by version 2.8.0 and older. [encode] and [contentText] have to stay.
+
+  /// All elements this library writes as a [BooleanNode], with the name of
+  /// the element they are in.
+  static const _parentNames = {
+    'Expires': 'Times',
+    'RecycleBinEnabled': 'Meta',
+    'IsExpanded': KdbxXml.NODE_GROUP,
+    'EnableAutoType': KdbxXml.NODE_GROUP,
+    'EnableSearching': KdbxXml.NODE_GROUP,
+  };
+
+  /// Rewrites the booleans below [element] to the spelling KeePass expects.
+  /// Versions up to 2.8.0 wrote them in lower case, for which KeePass falls
+  /// back to the default of most settings. Elements of the same name which
+  /// other tools put elsewhere are left alone.
+  ///
+  /// Only for copies about to be written: this is no change to the database,
+  /// and marks nothing dirty.
+  @internal
+  static void convertToKeePassSpelling(XmlElement element) {
+    final booleans = element.descendants.whereType<XmlElement>().where((el) {
+      final parentName = _parentNames[el.name.local];
+      return parentName != null && el.parentElement?.name.local == parentName;
+    });
+    for (final el in booleans.toList()) {
+      final spelling = switch (el.innerText.toLowerCase()) {
+        'true' => KdbxXml.VALUE_TRUE,
+        'false' => KdbxXml.VALUE_FALSE,
+        _ => null,
+      };
+      if (spelling != null && spelling != el.innerText) {
+        el.children
+          ..clear()
+          ..add(XmlText(spelling));
+      }
+    }
+  }
 }
 
 class DateTimeUtcNode extends KdbxSubTextNode<DateTime?> {

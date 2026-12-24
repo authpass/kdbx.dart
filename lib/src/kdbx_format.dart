@@ -896,6 +896,8 @@ class KdbxBody extends KdbxNode {
     if (ctx.versionMajor >= KdbxVersion.V4.major) {
       DateTimeUtcNode.convertToKdbx4(node.rootElement);
     }
+    // TODO: Delete by 2027-12-24 at the latest, see there.
+    BooleanNode.convertToKeePassSpelling(node.rootElement);
 
     return node;
   }
