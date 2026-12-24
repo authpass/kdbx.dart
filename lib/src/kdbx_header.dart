@@ -611,13 +611,20 @@ class KdbxHeader {
   void writeKdfParameters(VarDictionary kdfParameters) =>
       _setHeaderField(HeaderFields.KdfParameters, kdfParameters.write());
 
-  /// Makes a kdbx 4.0 file 4.1. The version is never lowered again.
+  /// Makes a kdbx 4.0 file 4.1, and returns whether it was 4.0. Once saved,
+  /// the version is never lowered again.
   @internal
-  void internalRequireVersion4_1() {
-    if (version == KdbxVersion.V4) {
-      _version = KdbxVersion.V4_1;
+  bool internalRequireVersion4_1() {
+    if (version != KdbxVersion.V4) {
+      return false;
     }
+    _version = KdbxVersion.V4_1;
+    return true;
   }
+
+  /// Takes back [internalRequireVersion4_1] after a save which failed.
+  @internal
+  void internalRevertToVersion4() => _version = KdbxVersion.V4;
 
   void upgrade(int majorVersion) {
     checkArgument(

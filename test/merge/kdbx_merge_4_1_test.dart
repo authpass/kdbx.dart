@@ -208,6 +208,30 @@ void main() {
       expect(deletionsIn(result), isEmpty);
     });
 
+    test('with two records of its deletion goes by the later one', () async {
+      final icon = await rewriteSettings(
+        await baseFile(),
+        (meta) => writeIcons(meta, [
+          ('AQ==', null, early.add(const Duration(hours: 1))).xml(uuid),
+        ]),
+      );
+      for (final times in [
+        [early, late],
+        [late, early],
+      ]) {
+        final deleted = await util.readKdbxFileBytes(icon);
+        deleted.body.meta.deleteCustomIcon(uuid);
+        deleted.ctx.removeDeletedObject(uuid);
+        for (final time in times) {
+          deleted.ctx.addDeletedObject(uuid, time);
+        }
+        final file = await util.readKdbxFileBytes(icon);
+        file.merge(await util.saveAndRead(deleted));
+        final result = await util.saveAndRead(file);
+        expect(iconsIn(result), isEmpty, reason: '$times');
+      }
+    });
+
     test('deleted on a clock which is behind stays deleted', () async {
       final base = await rewriteSettings(
         await baseFile(),
@@ -431,6 +455,28 @@ void main() {
           groupOf(result, 'stop').uuid.uuid,
         );
       });
+
+      if (kind == 'entry') {
+        test('is kept in the revisions of an imported entry', () async {
+          final a = await baseFile();
+          final file = await util.readKdbxFileBytes(a);
+          final from = groupOf(file, '3');
+          final entry = util.createEntry(file, from, 'new', 'pass');
+          file.move(entry, groupOf(file, '2'));
+          await withClock(clock, file.save);
+          tick();
+          withClock(clock, () {
+            entry.setString(KdbxKeyCommon.URL, PlainValue('url'));
+          });
+          final b = await file.save();
+          final result = await mergeBothWays(a, b);
+          final revision = groupOf(result, '2').entries.single.history.single;
+          expect(
+            objectIn(revision)['PreviousParentGroup'],
+            from.uuid.uuid,
+          );
+        });
+      }
 
       test('comes with an $kind only one file has', () async {
         final base = await baseFile();

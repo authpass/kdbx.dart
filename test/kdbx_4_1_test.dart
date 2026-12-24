@@ -436,14 +436,29 @@ void main() {
     });
 
     test('with a quality check only in the history', () async {
-      final file = await plainFile();
+      // 3.1, as a 4.0 file would be 4.1 since the first save.
+      final file = await plainFile(header: KdbxHeader.createV3());
       entryOf(file).qualityCheck = false;
       await file.save();
       entryOf(file).qualityCheck = true;
       final saved = await util.saveAndRead(file);
+      expect(entryOf(saved).qualityCheck, isTrue);
       expect(entryOf(saved).history.last.qualityCheck, isFalse);
       saved.upgrade(4);
-      expect(saved.header.version, KdbxVersion.V4_1);
+      expect((await util.saveAndRead(saved)).header.version, KdbxVersion.V4_1);
+    });
+
+    test('is still 4.0 after a save which failed', () async {
+      final file = await plainFile();
+      groupOf(file).tags.set('tag');
+      await expectLater(
+        file.saveTo<void>((_) => throw StateError('disk full')),
+        throwsStateError,
+      );
+      expect(file.header.version, KdbxVersion.V4);
+      expect(file.isDirty, isTrue);
+      groupOf(file).tags.set(null);
+      expect((await util.saveAndRead(file)).header.version, KdbxVersion.V4);
     });
 
     test('stays 4.1 once nothing needs it any more', () async {

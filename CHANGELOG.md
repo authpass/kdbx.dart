@@ -19,7 +19,10 @@
 - Merging takes over the previous parent group along with a move. It used to
   be lost, or to name another group than on the device which made the move.
 - Two devices with different custom data, but without dates to decide by, now
-  choose the same value. `SettingsChanged` no longer goes back in a merge.
+  choose the same value. It may be the older one. `SettingsChanged` no longer
+  goes back in a merge.
+- Older versions of this library still drop the names and dates of icons and
+  the dates of custom data when they save a file, also a 4.1 one.
 
 ## 2.9.0
 

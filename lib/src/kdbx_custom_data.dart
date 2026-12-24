@@ -60,7 +60,9 @@ class KdbxCustomData extends KdbxNode {
   /// kdbx 4.1 file or the item already has a date.
   ///
   /// Items of older files get no date: a single one would turn the file into
-  /// kdbx 4.1, which not every program opens without a warning.
+  /// kdbx 4.1, which not every program opens without a warning. The price is
+  /// that a merge cannot tell which of two values without a date is newer: it
+  /// may bring back the old one, see [merge].
   void operator []=(String key, String value) {
     final previous = _data[key];
     if (previous?.value == value) {
