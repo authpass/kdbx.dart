@@ -384,6 +384,16 @@ void main() {
       });
     }
 
+    test('custom data with a date keeps one in a 3.1 file', () async {
+      final file = await plainFile(header: KdbxHeader.createV3());
+      final data = file.body.meta.customData;
+      at(time, () => data['old'] = 'dated');
+      at(later, () => data.setKeepingVersion('old', 'changed'));
+      expect(customDataIn(await util.saveAndRead(file)), {
+        'old': ('changed', later),
+      });
+    });
+
     test('custom data keeping the version has a date in 4.1', () async {
       final file = await fullFile();
       at(later, () {
@@ -502,6 +512,16 @@ void main() {
       expect(entryOf(saved).history.last.qualityCheck, isFalse);
       saved.upgrade(4);
       expect((await util.saveAndRead(saved)).header.version, KdbxVersion.V4_1);
+    });
+
+    test('is still 4.1 after a save which failed', () async {
+      final file = await fullFile();
+      expect(file.header.version, KdbxVersion.V4_1);
+      await expectLater(
+        file.saveTo<void>((_) => throw StateError('disk full')),
+        throwsStateError,
+      );
+      expect(file.header.version, KdbxVersion.V4_1);
     });
 
     test('is still 4.0 after a save which failed', () async {

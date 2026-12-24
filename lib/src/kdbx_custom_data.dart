@@ -58,15 +58,17 @@ class KdbxCustomData extends KdbxNode {
 
   /// Sets the value of [key]. In the custom data of the database this also
   /// sets its date, like in KeePass, so that a merge keeps the newer value.
+  /// Setting the value it already has changes nothing.
   ///
   /// A date makes a kdbx 4.0 file 4.1 when it is saved, see
   /// [setKeepingVersion].
   void operator []=(String key, String value) =>
       _set(key, value, dated: metaContext != null);
 
-  /// Sets the value of [key], but without a date if that would make the file
-  /// kdbx 4.1. In a 4.1 file, or if the item has a date already, this is the
-  /// same as `customData[key] = value`.
+  /// Sets the value of [key], but adds no date to a file older than kdbx 4.1,
+  /// as that would make it 4.1, a 3.1 file once it is upgraded. In a 4.1 file,
+  /// or if the item has a date already, this is the same as
+  /// `customData[key] = value`.
   ///
   /// For values an application writes on its own, like a counter, which are
   /// no reason to change the version. A merge cannot tell which of two values
