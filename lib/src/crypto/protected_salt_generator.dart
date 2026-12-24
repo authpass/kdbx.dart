@@ -2,10 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:logging/logging.dart';
 import 'package:pointycastle/export.dart';
-
-final _logger = Logger('protected_salt_generator');
 
 class ProtectedSaltGenerator {
   factory ProtectedSaltGenerator(Uint8List key) {
@@ -32,12 +29,8 @@ class ProtectedSaltGenerator {
   ]);
   final StreamCipher _cipher;
 
-  String? decryptBase64(String protectedValue) {
+  String decryptBase64(String protectedValue) {
     final bytes = base64.decode(protectedValue);
-    if (bytes.isEmpty) {
-      _logger.warning('decoded base64 data has length 0');
-      return null;
-    }
     final result = _cipher.process(bytes);
     final decrypted = utf8.decode(result);
     return decrypted;
@@ -81,12 +74,8 @@ class ChachaProtectedSaltGenerator implements ProtectedSaltGenerator {
   StreamCipher get _cipher => throw UnimplementedError();
 
   @override
-  String? decryptBase64(String protectedValue) {
+  String decryptBase64(String protectedValue) {
     final bytes = base64.decode(protectedValue);
-    if (bytes.isEmpty) {
-      _logger.warning('decoded base64 data has length 0');
-      return null;
-    }
     final result = _state.process(bytes);
     // final result = _state.convert(bytes);
     return utf8.decode(result);

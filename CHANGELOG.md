@@ -25,6 +25,14 @@
   goes back in a merge.
 - Older versions of this library still drop the names and dates of icons and
   the dates of custom data when they save a file, also a 4.1 one.
+- An empty protected string, like the password of an entry without one, stays
+  protected. It was read as null and saved without its protection. Merging
+  then took unchanged entries for different ones. If KeePass or KeePassXC used
+  the same file, this could add a revision to their history again and again.
+  `KdbxEntry.getString` now returns an empty `ProtectedValue` for them.
+  If the other file holds the same entry with an unprotected empty string, the
+  next save writes it like that, so that older versions of this library do not
+  take it for a different one.
 
 ## 2.9.0
 

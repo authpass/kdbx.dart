@@ -935,12 +935,16 @@ class KdbxEntry extends KdbxObject {
 
   void removeString(KdbxKey key) => setString(key, null);
 
+  static bool _isEmptyString(StringValue? value) => value is ProtectedValue
+      ? value.valueLength == 0
+      : value?.getText()?.isEmpty ?? true;
+
   String? _plainValue(KdbxKey key) {
     final value = _strings[key];
     if (value is PlainValue) {
       return value.getText();
     }
-    return value?.toString();
+    return _isEmptyString(value) ? null : value.toString();
   }
 
   String? get label =>
@@ -1063,6 +1067,12 @@ class KdbxEntry extends KdbxObject {
   /// different field order is different content; history identity passes
   /// false, the merge winner decision passes true.
   ///
+  /// Unlike for the hash, an empty string is an empty string, protected or
+  /// not. Up to version 2.9.0 a save wrote empty protected strings without
+  /// their protection, while other programs protect every password again.
+  /// Telling the two apart made every such round a merge conflict, which
+  /// added a revision to the history.
+  ///
   /// A merge asks this of every entry whose time is the same on both sides,
   /// which on a cold start is nearly all of them, and hashing every
   /// attachment of every one of them made a no-op merge of 40 entries with a
@@ -1071,11 +1081,13 @@ class KdbxEntry extends KdbxObject {
   bool _sameContentAs(KdbxEntry other, {bool fieldOrderMatters = false}) {
     final ours = _contentExceptAttachmentBytes(
       fieldOrderMatters: fieldOrderMatters,
+      emptyStringsAlike: true,
       ignoreDefaults: true,
     ).takeBytes();
     final theirs = other
         ._contentExceptAttachmentBytes(
           fieldOrderMatters: fieldOrderMatters,
+          emptyStringsAlike: true,
           ignoreDefaults: true,
         )
         .takeBytes();
@@ -1104,6 +1116,7 @@ class KdbxEntry extends KdbxObject {
   /// for the reason [_approximateSize] gives.
   ContentHashBuilder _contentExceptAttachmentBytes({
     bool fieldOrderMatters = false,
+    bool emptyStringsAlike = false,
     bool ignoreDefaults = false,
   }) {
     final builder = ContentHashBuilder()..addString('entry');
@@ -1133,14 +1146,17 @@ class KdbxEntry extends KdbxObject {
     for (final string in strings) {
       final value = string.value;
       builder.addString(string.key.key);
-      if (value is ProtectedValue) {
+      if (value is ProtectedValue && value.valueLength > 0) {
         builder
           ..addString('protected')
           ..addBytes(value.binaryValue);
       } else {
+        // Up to version 2.9.0 an empty protected string was read as null, and
+        // devices with those versions have to settle a conflict alike.
+        final text = value is ProtectedValue ? null : value?.getText();
         builder
           ..addString('plain')
-          ..addString(value?.getText());
+          ..addString(emptyStringsAlike ? text ?? '' : text);
       }
     }
     final binaries = _sortedBinaries;
@@ -1325,12 +1341,17 @@ class KdbxEntry extends KdbxObject {
     // offer a revision we cannot keep without triggering a save (#35).
     List<KdbxEntry>? union;
     void consider(KdbxEntry revision) {
-      if (_findHistoryEntry(union ?? history, revision) == null) {
+      final known = _findHistoryEntry(union ?? history, revision);
+      if (known == null) {
         (union ??= history.toList()).add(revision);
+      } else {
+        known._adoptEmptyStringsOf(revision);
       }
     }
 
-    if (winner != null && !winner.theirsWins) {
+    if (winner == null) {
+      _adoptEmptyStringsOf(other);
+    } else if (!winner.theirsWins) {
       // Check their current state against our history too (#21).
       consider(other);
     }
@@ -1348,6 +1369,22 @@ class KdbxEntry extends KdbxObject {
       }
     }
     mergeContext.markAsMerged(this);
+  }
+
+  /// Takes over which empty strings are protected in [other], the same
+  /// version of this entry, see [_sameContentAs].
+  ///
+  /// This is no change, and nothing has to be saved for it. But the next save
+  /// should write what the others have: version 2.9.0 and older tell the two
+  /// apart, and would add a revision to their history after each of our saves.
+  void _adoptEmptyStringsOf(KdbxEntry other) {
+    for (final MapEntry(:key, :value) in other._strings.entries) {
+      final ours = _strings[key];
+      if (ours != value && _isEmptyString(ours) && _isEmptyString(value)) {
+        internalBeforeMergeWrite();
+        _strings[key] = value;
+      }
+    }
   }
 
   // A history-only change must reach disk without taking a revision of

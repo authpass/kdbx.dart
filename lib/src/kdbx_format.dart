@@ -475,7 +475,7 @@ class KdbxBody extends KdbxNode {
       for (final object in local.values.expand((objects) => objects)) ...[
         object,
         object.times,
-        if (object is KdbxEntry) ...[object.customData],
+        if (object is KdbxEntry) ...[object.customData, ...object.history],
       ],
     ];
     return rootGroup.file.internalRunMerge(() {
@@ -1657,9 +1657,6 @@ class KdbxFormat {
             .where((el) => el.getAttributeBool(KdbxXml.ATTR_PROTECTED))) {
       try {
         final pw = gen.decryptBase64(el.text.trim());
-        if (pw == null) {
-          continue;
-        }
         KdbxFile.protectedValues[el] = ProtectedValue.fromString(pw);
       } catch (e, stackTrace) {
         final stringKey = el.parentElement!
