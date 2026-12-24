@@ -1,4 +1,4 @@
-## Unreleased
+## 2.10.0
 
 - Support for the data added by kdbx 4.1. Until now every save dropped the
   names and dates of custom icons and the dates of the database's custom
