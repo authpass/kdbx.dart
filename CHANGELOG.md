@@ -1,3 +1,15 @@
+## Unreleased
+
+- Upgrading a file from kdbx 3.1 to 4 now converts all dates. Those not
+  changed since kept the text form of kdbx 3, and KeePass refused to open
+  the file (authpass/authpass#335). Files which were already upgraded are
+  repaired the next time they are saved. Opening one does not mark it as
+  changed, and no date changes its value.
+- kdbx 4 files without compression can be read. Upgrading an uncompressed
+  3.1 file used to write one which this library could not open again.
+- Fixed dates of kdbx 4 files on the web, where they were read and written
+  wrong by many centuries.
+
 ## 2.8.0
 
 - `KdbxFile.prepareRefresh(bytes)` prepares an exact, in-place refresh of
