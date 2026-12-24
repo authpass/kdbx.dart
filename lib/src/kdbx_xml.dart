@@ -279,6 +279,11 @@ class BooleanNode extends KdbxSubTextNode<bool?> {
   @internal
   String get contentText => get()?.toString() ?? '';
 
+  // TODO: Delete by 2027-12-24 at the latest: [_parentNames],
+  // [convertToKeePassSpelling], its call in `KdbxBody.generateXml` and the
+  // tests for files with lower case booleans. It only repairs files written
+  // by version 2.8.0 and older. [encode] and [contentText] have to stay.
+
   /// All elements this library writes as a [BooleanNode], with the name of
   /// the element they are in.
   static const _parentNames = {

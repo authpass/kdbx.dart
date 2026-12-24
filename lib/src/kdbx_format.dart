@@ -893,6 +893,7 @@ class KdbxBody extends KdbxNode {
     //    doc.children.add(xml.XmlProcessing(
     //        'xml', 'version="1.0" encoding="utf-8" standalone="yes"'));
     final node = builder.buildDocument();
+    // TODO: Delete by 2027-12-24 at the latest, see there.
     BooleanNode.convertToKeePassSpelling(node.rootElement);
 
     return node;
