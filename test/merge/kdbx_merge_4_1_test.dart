@@ -128,10 +128,15 @@ void main() {
       test('keeps $name', () async {
         final base = await baseFile();
         final [a, b] = [
-          for (final version in versions)
+          for (final version in versions) ...[
             await rewriteSettings(base, (meta) {
-              writeIcons(meta, [if (version != null) version.xml(uuid)]);
+              writeIcons(meta, [
+                if (version != null) ...[
+                  version.xml(uuid),
+                ],
+              ]);
             }),
+          ],
         ];
         final result = await mergeBothWays(a, b);
         expect(iconsIn(result), {uuid.uuid: expected});
@@ -291,7 +296,7 @@ void main() {
       test('keeps $name', () async {
         final base = await baseFile();
         final [a, b] = [
-          for (final (i, (value, date, settings)) in versions.indexed)
+          for (final (i, (value, date, settings)) in versions.indexed) ...[
             await rewriteSettings(base, (meta) {
               settings(meta);
               writeCustomData(meta, [
@@ -299,6 +304,7 @@ void main() {
                 itemXml('only $i', 'x', extra: timeXml(date)),
               ]);
             }),
+          ],
         ];
         final result = await mergeBothWays(a, b);
         expect(customDataIn(result), {

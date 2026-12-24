@@ -282,10 +282,11 @@ extension KdbxObjectInternal on KdbxObject {
     List<KdbxSubNode<dynamic>> fields, {
     bool ignoreDefaults = false,
   }) => [
-    for (final element in additionalXml(fields))
+    for (final element in additionalXml(fields)) ...[
       if (!ignoreDefaults || !_isDefault(element)) ...[
         _comparableXml(element),
       ],
+    ],
   ];
 
   static bool _isDefault(XmlElement element) => switch (element.name.local) {

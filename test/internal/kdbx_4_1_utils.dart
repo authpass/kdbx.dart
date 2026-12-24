@@ -80,12 +80,13 @@ DateTime? rawDate(XmlElement? element) {
 Map<String, (String data, String? name, DateTime? time)> iconsIn(
   KdbxFile file,
 ) => {
-  for (final icon in file.body.node.findAllElements('Icon'))
+  for (final icon in file.body.node.findAllElements('Icon')) ...{
     icon.getElement('UUID')!.innerText: (
       icon.getElement('Data')!.innerText,
       icon.getElement('Name')?.innerText,
       rawDate(icon.getElement('LastModificationTime')),
     ),
+  },
 };
 
 /// What the XML of [file] says about the custom data of the database.
@@ -94,27 +95,30 @@ Map<String, (String value, DateTime? time)> customDataIn(KdbxFile file) => {
       in file.body.node
           .getElement('Meta')!
           .getElement('CustomData')!
-          .findElements('Item'))
+          .findElements('Item')) ...{
     item.getElement('Key')!.innerText: (
       item.getElement('Value')!.innerText,
       rawDate(item.getElement('LastModificationTime')),
     ),
+  },
 };
 
 /// The deletion records in the XML of [file].
 Map<String, DateTime?> deletionsIn(KdbxFile file) => {
-  for (final record in file.body.node.findAllElements('DeletedObject'))
+  for (final record in file.body.node.findAllElements('DeletedObject')) ...{
     record.getElement('UUID')!.innerText: rawDate(
       record.getElement('DeletionTime'),
     ),
+  },
 };
 
 /// Everything kdbx 4.1 is about in one entry or group, and where it is.
 Map<String, String?> objectIn(KdbxObject object) => {
   'parent': object.parent?.uuid.uuid,
   'moved': '${rawDate(object.times.node.getElement('LocationChanged'))}',
-  for (final name in ['PreviousParentGroup', 'Tags', 'QualityCheck'])
+  for (final name in ['PreviousParentGroup', 'Tags', 'QualityCheck']) ...{
     name: object.node.getElement(name)?.innerText,
+  },
 };
 
 /// The above for the whole file, to compare two copies with.
@@ -123,7 +127,8 @@ Map<String, Object> stateOf(KdbxFile file) => {
   'data': customDataIn(file),
   'deletions': deletionsIn(file),
   'objects': {
-    for (final object in file.body.rootGroup.getAllGroupsAndEntries())
+    for (final object in file.body.rootGroup.getAllGroupsAndEntries()) ...{
       object.uuidOrNull!.uuid: objectIn(object),
+    },
   },
 };
