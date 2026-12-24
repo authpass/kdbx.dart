@@ -1,4 +1,4 @@
-## Unreleased
+## 2.9.0
 
 - Upgrading a file from kdbx 3.1 to 4 now converts all dates. Those not
   changed since kept the text form of kdbx 3, and KeePass refused to open
