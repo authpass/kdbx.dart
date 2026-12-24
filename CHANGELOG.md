@@ -1,3 +1,31 @@
+## Unreleased
+
+- Support for the data added by kdbx 4.1. Until now every save dropped the
+  names and dates of custom icons and the dates of the database's custom
+  data. Now all of it is kept, also in 3.1 files and when upgrading them.
+  New in the API:
+  - `KdbxGroup.tags`
+  - `KdbxEntry.qualityCheck`
+  - `KdbxCustomIcon.name` and `lastModificationTime`
+  - `KdbxMeta.setCustomIconName` and `deleteCustomIcon`
+  - `KdbxCustomData.lastModificationTime(key)` and `setKeepingVersion`
+- A 4.0 file is written as 4.1 once a group has a tag, the quality check of an
+  entry is off, a custom icon has a name or date, or custom data of the
+  database has a date. A 4.1 file stays 4.1, and a 3.1 file stays 3.1.
+- Setting custom data of the database (`meta.customData[key] = value`) now
+  dates it, like KeePass does, so **a 4.0 file becomes 4.1**. For a value
+  which is no reason for that, like a counter, use
+  `meta.customData.setKeepingVersion(key, value)`.
+- Merging keeps the newer version of a custom icon and of each item of custom
+  data. Deleted icons stay deleted. They used to come back.
+- Merging takes over the previous parent group along with a move. It used to
+  be lost, or to name another group than on the device which made the move.
+- Two devices with different custom data, but without dates to decide by, now
+  choose the same value. It may be the older one. `SettingsChanged` no longer
+  goes back in a merge.
+- Older versions of this library still drop the names and dates of icons and
+  the dates of custom data when they save a file, also a 4.1 one.
+
 ## 2.9.0
 
 - Upgrading a file from kdbx 3.1 to 4 now converts all dates. Those not

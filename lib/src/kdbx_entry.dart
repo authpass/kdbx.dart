@@ -193,6 +193,9 @@ extension KdbxEntryInternal on KdbxEntry {
       other.times,
       copyLocationChanged: copyLocationChanged,
     );
+    if (copyLocationChanged) {
+      internalAdoptPreviousParent(other.internalPreviousParent);
+    }
     if (includeHistory) {
       for (final historyEntry in other.history) {
         history.add(historyEntry.cloneInto(parent!, toHistoryEntry: true));
@@ -297,7 +300,29 @@ class KdbxEntry extends KdbxObject {
   ColorNode get foregroundColor => ColorNode(this, 'ForegroundColor');
   ColorNode get backgroundColor => ColorNode(this, 'BackgroundColor');
   StringNode get overrideURL => StringNode(this, 'OverrideURL');
-  StringNode get tags => StringNode(this, 'Tags');
+  StringNode get tags => StringNode(this, KdbxXml.NODE_TAGS);
+
+  /// Whether programs should rate the quality of the password. On unless
+  /// turned off, and then the file will be written as kdbx 4.1, unless it is
+  /// 3.1.
+  bool get qualityCheck =>
+      !node.findElements(KdbxXml.NODE_QUALITY_CHECK).any(XmlUtils.isFalse);
+
+  set qualityCheck(bool value) {
+    if (qualityCheck == value) {
+      return;
+    }
+    final element = BooleanNode(this, KdbxXml.NODE_QUALITY_CHECK);
+    // Never empty, which KeePassXC takes for off.
+    if (value) {
+      element.remove();
+    } else {
+      modify(() {
+        element.remove();
+        element.set(false);
+      });
+    }
+  }
 
   KdbxCustomData get customData => _customData;
   KdbxCustomData _customData;
@@ -1046,9 +1071,13 @@ class KdbxEntry extends KdbxObject {
   bool _sameContentAs(KdbxEntry other, {bool fieldOrderMatters = false}) {
     final ours = _contentExceptAttachmentBytes(
       fieldOrderMatters: fieldOrderMatters,
+      ignoreDefaults: true,
     ).takeBytes();
     final theirs = other
-        ._contentExceptAttachmentBytes(fieldOrderMatters: fieldOrderMatters)
+        ._contentExceptAttachmentBytes(
+          fieldOrderMatters: fieldOrderMatters,
+          ignoreDefaults: true,
+        )
         .takeBytes();
     if (compareContentHashes(ours, theirs) != 0) {
       return false;
@@ -1075,6 +1104,7 @@ class KdbxEntry extends KdbxObject {
   /// for the reason [_approximateSize] gives.
   ContentHashBuilder _contentExceptAttachmentBytes({
     bool fieldOrderMatters = false,
+    bool ignoreDefaults = false,
   }) {
     final builder = ContentHashBuilder()..addString('entry');
     final fields = _overwriteNodes;
@@ -1083,7 +1113,10 @@ class KdbxEntry extends KdbxObject {
         ..addString(node.name)
         ..addString(node.contentText);
     }
-    additionalXmlText(fields).forEach(builder.addString);
+    additionalXmlText(
+      fields,
+      ignoreDefaults: ignoreDefaults,
+    ).forEach(builder.addString);
     times.addContentTo(builder);
     // Sorted by name, unless [fieldOrderMatters]: since [reorderStrings]
     // the field order is content a user arranged, so the merge winner

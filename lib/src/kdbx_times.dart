@@ -80,8 +80,8 @@ class KdbxTimes extends KdbxNode implements KdbxNodeContext {
   /// or one second after [after] when now does not fall in a later second.
   static DateTime nowAfter(DateTime? after) {
     final now = clock.now().toUtc();
-    if (after != null && !_wholeSecond(now).isAfter(_wholeSecond(after))) {
-      return _wholeSecond(after).add(const Duration(seconds: 1));
+    if (after != null && !wholeSecond(now).isAfter(wholeSecond(after))) {
+      return wholeSecond(after).add(const Duration(seconds: 1));
     }
     return now;
   }
@@ -90,7 +90,7 @@ class KdbxTimes extends KdbxNode implements KdbxNodeContext {
   /// stored with: the second following it. Unlike [nowAfter] it does not
   /// depend on when it is asked for.
   static DateTime secondAfter(DateTime time) =>
-      _wholeSecond(time).add(const Duration(seconds: 1));
+      wholeSecond(time).add(const Duration(seconds: 1));
 
   /// Adds the times that are part of an object's content to a content hash:
   /// when it was created, and when it expires if it does.
@@ -110,7 +110,7 @@ class KdbxTimes extends KdbxNode implements KdbxNodeContext {
   }
 
   /// [time] cut down to the precision a time is stored with.
-  static DateTime _wholeSecond(DateTime time) =>
+  static DateTime wholeSecond(DateTime time) =>
       DateTime.fromMillisecondsSinceEpoch(
         time.millisecondsSinceEpoch - time.millisecondsSinceEpoch % 1000,
         isUtc: true,

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
+import 'package:kdbx/src/internal/content_hash.dart';
 import 'package:kdbx/src/internal/extension_utils.dart';
 import 'package:kdbx/src/kdbx_binary.dart';
 import 'package:kdbx/src/kdbx_custom_data.dart';
@@ -9,6 +10,7 @@ import 'package:kdbx/src/kdbx_exceptions.dart';
 import 'package:kdbx/src/kdbx_format.dart';
 import 'package:kdbx/src/kdbx_header.dart';
 import 'package:kdbx/src/kdbx_object.dart';
+import 'package:kdbx/src/kdbx_times.dart';
 import 'package:kdbx/src/kdbx_xml.dart';
 import 'package:kdbx/src/utils/sequence.dart';
 import 'package:logging/logging.dart';
@@ -28,6 +30,7 @@ class KdbxMeta extends KdbxNode implements KdbxNodeContext {
        binaries = [],
        _customIcons = {},
        super.create('Meta') {
+    customData.metaContext = ctx;
     this.databaseName.set(databaseName);
     databaseDescription.set(null, force: true);
     defaultUserName.set(null, force: true);
@@ -81,13 +84,23 @@ class KdbxMeta extends KdbxNode implements KdbxNodeContext {
                     data: base64.decode(
                       iconNode.singleTextNode(KdbxXml.NODE_DATA),
                     ),
+                    name: iconNode
+                        .findElements(KdbxXml.NODE_NAME)
+                        .firstOrNull
+                        ?.innerText,
+                    lastModificationTime: DateTimeUtcNode.tryReadFrom(
+                      iconNode,
+                      KdbxXml.NODE_LAST_MODIFICATION_TIME,
+                    ),
                   );
                 }
               })
               .map((e) => MapEntry(e.uuid, e))
               .let((that) => Map.fromEntries(that)) ??
           {},
-      super.read();
+      super.read() {
+    customData.metaContext = ctx;
+  }
 
   @override
   final KdbxReadWriteContext ctx;
@@ -114,12 +127,69 @@ class KdbxMeta extends KdbxNode implements KdbxNodeContext {
     };
   }
 
+  /// Adds [customIcon], unless the file has an icon with its uuid already.
+  ///
+  /// An icon which was deleted before gets a date after its deletion, so that
+  /// a merge keeps it.
   void addCustomIcon(KdbxCustomIcon customIcon) {
-    if (_customIcons.containsKey(customIcon.uuid)) {
+    final uuid = customIcon.uuid;
+    if (_customIcons.containsKey(uuid)) {
       return;
     }
-    modify(() => _customIcons[customIcon.uuid] = customIcon);
+    final deletedAt = ctx.deletionTimes[uuid];
+    modify(() {
+      ctx.removeDeletedObject(uuid);
+      _customIcons[uuid] = deletedAt == null || customIcon._isAfter(deletedAt)
+          ? customIcon
+          : customIcon._changed(name: customIcon.name, after: deletedAt);
+    });
   }
+
+  /// Names the custom icon [uuid], or removes its name if [name] is null or
+  /// empty, and updates its date. The file will be written as kdbx 4.1, unless
+  /// it is 3.1.
+  void setCustomIconName(KdbxUuid uuid, String? name) {
+    final icon = _requireCustomIcon(uuid);
+    if (icon.name == name.nullIfBlank()) {
+      return;
+    }
+    modify(
+      () => _customIcons[uuid] = icon._changed(
+        name: name,
+        after: icon.lastModificationTime,
+      ),
+    );
+  }
+
+  /// Deletes the custom icon [uuid], and records it so that a merge deletes
+  /// it from other copies of the file as well.
+  ///
+  /// Entries and groups which use the icon are not changed, since that would
+  /// win over changes made to them on other devices. They keep its uuid in
+  /// `customIconUuid`, while `customIcon` is null and `icon` applies.
+  void deleteCustomIcon(KdbxUuid uuid) {
+    final icon = _requireCustomIcon(uuid);
+    modify(() {
+      _customIcons.remove(uuid);
+      ctx.removeDeletedObject(uuid);
+      ctx.addDeletedObject(
+        uuid,
+        KdbxTimes.nowAfter(icon.lastModificationTime),
+      );
+    });
+  }
+
+  KdbxCustomIcon _requireCustomIcon(KdbxUuid uuid) =>
+      _customIcons[uuid] ??
+      (throw StateError('There is no custom icon with uuid $uuid'));
+
+  /// Whether the settings hold data which only kdbx 4.1 has.
+  @internal
+  bool get requiresVersion4_1 =>
+      customData.hasDates ||
+      _customIcons.values.any(
+        (icon) => icon.name != null || icon.lastModificationTime != null,
+      );
 
   /// Whether the settings changed since the file was read or last saved -
   /// part of `KdbxFile.isDirty`. They are no [KdbxObject], so they do not
@@ -237,6 +307,15 @@ class KdbxMeta extends KdbxNode implements KdbxNodeContext {
             (e) => XmlUtils.createNode(KdbxXml.NODE_ICON, [
               XmlUtils.createTextNode(KdbxXml.NODE_UUID, e.uuid.uuid),
               XmlUtils.createTextNode(KdbxXml.NODE_DATA, base64.encode(e.data)),
+              if (e.name case final name?) ...[
+                XmlUtils.createTextNode(KdbxXml.NODE_NAME, name),
+              ],
+              if (e.lastModificationTime case final time?) ...[
+                XmlUtils.createTextNode(
+                  KdbxXml.NODE_LAST_MODIFICATION_TIME,
+                  DateTimeUtcNode.encodeFor(ctx, time),
+                ),
+              ],
             ]),
           ),
         ),
@@ -271,21 +350,103 @@ class KdbxMeta extends KdbxNode implements KdbxNodeContext {
     }
     final otherIsNewer = other.settingsChanged.isAfter(settingsChanged);
     // merge custom data
-    customData.merge(other.customData, otherIsNewer);
-    // merge custom icons
-    // through addCustomIcon, which makes the file dirty when it adds one.
-    other._customIcons.values.forEach(addCustomIcon);
+    customData.merge(
+      other.customData,
+      otherIsNewer,
+      sameAge: !otherIsNewer && !settingsChanged.isAfter(other.settingsChanged),
+    );
+    _mergeCustomIcons(other);
 
-    settingsChanged.set(other.settingsChanged.get());
+    if (otherIsNewer) {
+      settingsChanged.set(other.settingsChanged.get());
+    }
+  }
+
+  /// Keeps the newer version of each icon, unless either file deleted it
+  /// after that. Like KeePass, an icon without a date is the oldest there is,
+  /// and a deletion in the same second wins.
+  ///
+  /// Has to run before the deletion records of [other] are taken over.
+  void _mergeCustomIcons(KdbxMeta other) {
+    final ourDeletions = ctx.deletionTimes;
+    final theirDeletions = other.ctx.deletionTimes;
+    for (final uuid in {
+      ..._customIcons.keys.nonNulls,
+      ...other._customIcons.keys.nonNulls,
+    }) {
+      final ours = _customIcons[uuid];
+      final theirs = other._customIcons[uuid];
+      final newest = ours == null || (theirs != null && theirs._winsOver(ours))
+          ? theirs!
+          : ours;
+      final deletedAt = [
+        ourDeletions[uuid],
+        theirDeletions[uuid],
+      ].nonNulls.maxOrNull;
+      if (deletedAt != null && !newest._isAfter(deletedAt)) {
+        if (ours != null) {
+          modify(() => _customIcons.remove(uuid));
+        }
+        continue;
+      }
+      if (!identical(newest, ours) || ourDeletions.containsKey(uuid)) {
+        modify(() {
+          _customIcons[uuid] = newest;
+          ctx.removeDeletedObject(uuid);
+        });
+      }
+    }
   }
 }
 
 class KdbxCustomIcon {
-  KdbxCustomIcon({required this.uuid, required this.data});
+  KdbxCustomIcon({
+    required this.uuid,
+    required this.data,
+    String? name,
+    DateTime? lastModificationTime,
+  }) : name = name.nullIfBlank(),
+       lastModificationTime = lastModificationTime?.let(KdbxTimes.wholeSecond);
 
   /// uuid of the icon, must be unique within each file.
   final KdbxUuid uuid;
 
   /// Encoded png data of the image. will be base64 encoded into the kdbx file.
   final Uint8List data;
+
+  /// Name of the icon, never empty. To change it use
+  /// [KdbxMeta.setCustomIconName].
+  final String? name;
+
+  /// When the icon was last changed, to the second and in UTC. Null if the
+  /// file does not say. A file with a named or dated icon is kdbx 4.1.
+  final DateTime? lastModificationTime;
+
+  KdbxCustomIcon _changed({required String? name, required DateTime? after}) =>
+      KdbxCustomIcon(
+        uuid: uuid,
+        data: data,
+        name: name,
+        lastModificationTime: KdbxTimes.nowAfter(after),
+      );
+
+  bool _isAfter(DateTime time) => lastModificationTime?.isAfter(time) ?? false;
+
+  /// Whether a merge takes this version rather than [other]. The content
+  /// decides if neither is newer. That order means nothing, but both devices
+  /// choose alike.
+  bool _winsOver(KdbxCustomIcon other) {
+    final ours = lastModificationTime;
+    final theirs = other.lastModificationTime;
+    if (ours != theirs) {
+      return ours != null && (theirs == null || ours.isAfter(theirs));
+    }
+    return compareContentHashes(_content, other._content) > 0;
+  }
+
+  Uint8List get _content =>
+      (ContentHashBuilder()
+            ..addString(name)
+            ..addBytes(data))
+          .takeBytes();
 }
