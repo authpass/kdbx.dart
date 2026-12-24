@@ -14,6 +14,23 @@
   did, a disabled recycle bin was enabled and collapsed groups were expanded.
   Existing files are corrected the next time they are saved. Opening one does
   not mark it as changed, and merging with older versions works as before.
+- `KdbxEntry.reorderStrings(order)` reorders an entry's string fields in
+  a single modification: fields named in `order` come first in that
+  sequence, all others follow in their current relative order, and every
+  value (protected and null ones included) is preserved. An order which
+  already matches changes and dirties nothing. This is what editors need
+  to let users arrange custom fields, since the string sequence is the
+  order written to the file.
+- `KdbxEntry.renameKey` now keeps the renamed field at its position
+  instead of moving it to the end, including for case-only renames.
+  Renaming a missing field is now a no-op instead of appending a
+  null-valued field.
+- The merge winner decision now includes the field order, so two
+  same-second replicas which differ only in field order converge on
+  one order instead of each keeping its own, whichever order the
+  replicas arrive in. History revision de-duplication stays
+  order-insensitive, so a copy of the file whose writer laid the
+  fields out differently still recognizes its own revisions.
 
 ## 2.8.0
 
