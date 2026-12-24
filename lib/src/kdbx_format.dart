@@ -893,6 +893,9 @@ class KdbxBody extends KdbxNode {
     //    doc.children.add(xml.XmlProcessing(
     //        'xml', 'version="1.0" encoding="utf-8" standalone="yes"'));
     final node = builder.buildDocument();
+    if (ctx.versionMajor >= KdbxVersion.V4.major) {
+      DateTimeUtcNode.convertToKdbx4(node.rootElement);
+    }
 
     return node;
   }
@@ -1389,28 +1392,27 @@ class KdbxFormat {
     final bodyContent = hmacBlockTransformer(keys.hmacKey, reader);
     final decrypted = decrypt(header, bodyContent, keys.cipherKey);
     _logger.finer('compression: ${header.compression}');
-    if (header.compression == Compression.gzip) {
-      final content = KdbxFormat._gzipDecode(decrypted);
-      final contentReader = ReaderHelper(content);
-      final innerHeader = KdbxHeader.readInnerHeaderFields(
-        contentReader,
-        header.version,
-      );
+    final content = header.compression == Compression.gzip
+        ? KdbxFormat._gzipDecode(decrypted)
+        : decrypted;
+    final contentReader = ReaderHelper(content);
+    final innerHeader = KdbxHeader.readInnerHeaderFields(
+      contentReader,
+      header.version,
+    );
 
-      //      _logger.fine('inner header fields: $headerFields');
-      //      header.innerFields.addAll(headerFields);
-      header.innerHeader.updateFrom(innerHeader);
-      final xml = utf8.decode(contentReader.readRemaining());
-      final context = KdbxReadWriteContext(binaries: [], header: header);
-      return KdbxFile(
-        context,
-        this,
-        credentials,
-        header,
-        _loadXml(context, header, xml),
-      )..setTransformedKey(keys.transformedKey);
-    }
-    throw StateError('Kdbx4 without compression is not yet supported.');
+    //      _logger.fine('inner header fields: $headerFields');
+    //      header.innerFields.addAll(headerFields);
+    header.innerHeader.updateFrom(innerHeader);
+    final xml = utf8.decode(contentReader.readRemaining());
+    final context = KdbxReadWriteContext(binaries: [], header: header);
+    return KdbxFile(
+      context,
+      this,
+      credentials,
+      header,
+      _loadXml(context, header, xml),
+    )..setTransformedKey(keys.transformedKey);
   }
 
   Uint8List hmacBlockTransformerEncrypt(Uint8List hmacKey, Uint8List data) {
