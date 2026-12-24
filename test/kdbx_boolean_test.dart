@@ -140,6 +140,38 @@ void main() {
       expect(entry.customData['Expires'], 'true');
     });
 
+    test('keeps data of other tools which has the same names', () async {
+      final base = await testUtil.readKdbxFile(_lowerCaseFile);
+      final baseGroup = groupNamed(base, 'group');
+      for (final object in [baseGroup, baseGroup.entries.single]) {
+        object.node.children.add(
+          XmlDocument.parse(
+            '<Tool><Expires>true</Expires><IsExpanded>false</IsExpanded>'
+            '</Tool>',
+          ).rootElement.copy(),
+        );
+      }
+
+      final saved = await testUtil.saveAndRead(base);
+
+      final group = groupNamed(saved, 'group');
+      for (final object in [group, group.entries.single]) {
+        final tool = object.node.getElement('Tool')!;
+        expect(tool.getElement('Expires')!.innerText, 'true');
+        expect(tool.getElement('IsExpanded')!.innerText, 'false');
+      }
+      expect(base.merge(saved).totalChanges(), 0);
+      expect(base.isDirty, isFalse);
+    });
+
+    test('is corrected from any casing', () async {
+      final file = await testUtil.readKdbxFile(_lowerCaseFile);
+      groupNamed(file, 'group').node.getElement('EnableSearching')!.innerText =
+          'TRUE';
+      final saved = await testUtil.saveAndRead(file);
+      expect(_spellings(saved)['EnableSearching'], {'True'});
+    });
+
     test('merges with its corrected copy without a change', () async {
       final corrected = await testUtil.saveAndRead(
         await testUtil.readKdbxFile(_lowerCaseFile),

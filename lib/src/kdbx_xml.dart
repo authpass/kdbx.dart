@@ -279,26 +279,29 @@ class BooleanNode extends KdbxSubTextNode<bool?> {
   @internal
   String get contentText => get()?.toString() ?? '';
 
-  /// The names of all elements this library writes as a [BooleanNode].
-  static const _elementNames = {
-    'Expires',
-    'RecycleBinEnabled',
-    'IsExpanded',
-    'EnableAutoType',
-    'EnableSearching',
+  /// All elements this library writes as a [BooleanNode], with the name of
+  /// the element they are in.
+  static const _parentNames = {
+    'Expires': 'Times',
+    'RecycleBinEnabled': 'Meta',
+    'IsExpanded': KdbxXml.NODE_GROUP,
+    'EnableAutoType': KdbxXml.NODE_GROUP,
+    'EnableSearching': KdbxXml.NODE_GROUP,
   };
 
-  /// Rewrites the booleans in and below [element] to the spelling KeePass
-  /// expects. Versions up to 2.8.0 wrote them in lower case, for which
-  /// KeePass falls back to the default of most settings.
+  /// Rewrites the booleans below [element] to the spelling KeePass expects.
+  /// Versions up to 2.8.0 wrote them in lower case, for which KeePass falls
+  /// back to the default of most settings. Elements of the same name which
+  /// other tools put elsewhere are left alone.
   ///
   /// Only for copies about to be written: this is no change to the database,
   /// and marks nothing dirty.
   @internal
   static void convertToKeePassSpelling(XmlElement element) {
-    final booleans = element.descendants.whereType<XmlElement>().where(
-      (el) => _elementNames.contains(el.name.local),
-    );
+    final booleans = element.descendants.whereType<XmlElement>().where((el) {
+      final parentName = _parentNames[el.name.local];
+      return parentName != null && el.parentElement?.name.local == parentName;
+    });
     for (final el in booleans.toList()) {
       final spelling = switch (el.innerText.toLowerCase()) {
         'true' => KdbxXml.VALUE_TRUE,
