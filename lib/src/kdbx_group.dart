@@ -73,12 +73,27 @@ class KdbxGroup extends KdbxObject {
   List<KdbxEntry> get entries => List.unmodifiable(_entries);
   List<KdbxEntry> _entries = [];
 
-  /// The uuids of all [_entries], so that [addEntry] does not have to read
-  /// them from the XML of every entry each time. Null until it is needed.
+  /// The uuids of all [_entries], so that adding or moving an entry does not
+  /// have to read them from the XML of every entry each time. Null until it
+  /// is needed, see [_loadEntryUuids].
   ///
   /// Only [addEntry] keeps it up to date. Everything else which changes
   /// [_entries] or the uuid of one of them has to set it to null.
   Set<KdbxUuid>? _entryUuids;
+
+  Set<KdbxUuid> _loadEntryUuids() =>
+      _entryUuids ??= _entries.map((e) => e.uuidOrNull).nonNulls.toSet();
+
+  /// Whether an entry in this group other than [entry] has the same uuid.
+  @internal
+  bool internalHasTwinOf(KdbxEntry entry) {
+    final uuid = entry.uuid;
+    if (!identical(entry.parent, this)) {
+      return _loadEntryUuids().contains(uuid);
+    }
+    // The set has the uuid of [entry] itself, so it can not tell.
+    return _entries.any((e) => !identical(e, entry) && e.uuidOrNull == uuid);
+  }
 
   /// Has to be called before the uuid of a child changes from [current].
   ///
@@ -125,10 +140,7 @@ class KdbxGroup extends KdbxObject {
       );
     }
     final uuid = entry.uuid;
-    final uuids = _entryUuids ??= _entries
-        .map((e) => e.uuidOrNull)
-        .nonNulls
-        .toSet();
+    final uuids = _loadEntryUuids();
     if (uuids.contains(uuid)) {
       throw KdbxDuplicateUuidException(
         uuid: uuid,
@@ -259,7 +271,8 @@ class KdbxGroup extends KdbxObject {
     // 7. Moved in this
 
     for (final otherObj in other) {
-      if (mergeContext.merged.containsKey(otherObj.uuid)) {
+      final uuid = otherObj.uuid;
+      if (mergeContext.merged.containsKey(uuid)) {
         // the incoming file carries more than one live object with this uuid
         // (see [KdbxFile.duplicateUuidsOnOpen]). we merged the first one, and
         // must not merge another into the same local object.
@@ -268,11 +281,19 @@ class KdbxGroup extends KdbxObject {
         );
         continue;
       }
-      final meObj = me.findByUuid(otherObj.uuid);
+      final movedObj = mergeContext.objectIndex[uuid];
+      final T? meObj;
+      if (mergeContext.duplicateObjects.containsKey(uuid)) {
+        // The index only has the first copy, which can be in another group
+        // although there is one in this group as well.
+        meObj = me.findByUuid(uuid);
+      } else {
+        // Not searched in [me], which takes long if there are many.
+        meObj = identical(movedObj?.parent, this) ? movedObj as T : null;
+      }
       if (meObj == null) {
         // moved or deleted.
 
-        final movedObj = mergeContext.objectIndex[otherObj.uuid];
         if (movedObj == null) {
           if (mergeContext.wouldOnlyBeRemoved(otherObj)) {
             // we deleted it after its last change: the other file is merely
