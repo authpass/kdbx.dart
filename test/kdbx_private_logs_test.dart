@@ -234,6 +234,8 @@ void main() {
       errorOf(() => entry.removeBinary(custom)),
       errorOf(() => one.internalRemoveEntry(two.entries.single)),
       errorOf(() => file.restore(entry)),
+      KdbxObjectRemovedException(entry),
+      KdbxObjectRemovedException(one),
       ...log,
     ]);
     expect('$entry', contains(entry.uuid.uuid));
@@ -243,6 +245,10 @@ void main() {
     expectPrivate([errorOf(() => file.move(entry, two))]);
     file.mergeDuplicateUuidEntries();
     expect(log.join('\n'), contains('Repaired'));
+
+    entry.forceSetUuid(two.uuid);
+    file.mergeDuplicateUuidEntries();
+    expect(log.join('\n'), contains('Not repairing'));
     expectPrivate(log);
   });
 }
