@@ -16,6 +16,7 @@ import 'package:kdbx/src/internal/crypto_utils.dart';
 import 'package:kdbx/src/internal/extension_utils.dart';
 import 'package:kdbx/src/internal/line_endings.dart';
 import 'package:kdbx/src/internal/pointycastle_argon2.dart';
+import 'package:kdbx/src/internal/private_data.dart';
 import 'package:kdbx/src/kdbx_deleted_object.dart';
 import 'package:kdbx/src/kdbx_entry.dart';
 import 'package:kdbx/src/kdbx_group.dart';
@@ -888,12 +889,16 @@ class KdbxBody extends KdbxNode {
         el.children.clear();
         el.children.add(xml.XmlText(newValue));
       } else {
-        //        assert((() {
-        //          _logger.severe('Unable to find protected value for $el ${el.parent.parent} (children: ${el.children})');
-        //          return false;
-        //        })());
         // this is always an error, not just during debug.
-        throw StateError('Unable to find protected value for $el ${el.parent}');
+        // Without the element, applications log what we throw.
+        final uuid = el.parentElement?.parentElement
+            ?.findElements(KdbxXml.NODE_UUID)
+            .firstOrNull
+            ?.innerText;
+        throw StateError(
+          'Unable to find protected value in '
+          '{${el.breadcrumbsNames()}} of entry {$uuid}.',
+        );
       }
     }
 
@@ -1164,7 +1169,7 @@ class MergeContext implements OverwriteContext {
   void markAsMerged(KdbxObject object) {
     if (merged.containsKey(object.uuid)) {
       throw StateError(
-        'object was already market as merged! ${object.uuid}: $object',
+        'object was already market as merged! $object',
       );
     }
     merged[object.uuid] = object;
@@ -1265,6 +1270,14 @@ class KdbxFormat {
   }
 
   Future<KdbxFile> read(Uint8List input, Credentials credentials) async {
+    try {
+      return await _read(input, credentials);
+    } on FormatException catch (e, stackTrace) {
+      Error.throwWithStackTrace(withoutSource(e), stackTrace);
+    }
+  }
+
+  Future<KdbxFile> _read(Uint8List input, Credentials credentials) async {
     final reader = ReaderHelper(input);
     final header = KdbxHeader.read(reader);
     if (header.version.major == KdbxVersion.V3.major) {
@@ -1662,17 +1675,13 @@ class KdbxFormat {
         final pw = gen.decryptBase64(el.text.trim());
         KdbxFile.protectedValues[el] = ProtectedValue.fromString(pw);
       } catch (e, stackTrace) {
-        final stringKey = el.parentElement!
-            .singleElement(KdbxXml.NODE_KEY)
-            ?.text;
         final uuid = el.parentElement?.parentElement
             ?.singleElement(KdbxXml.NODE_UUID)
             ?.text;
         _logger.severe(
           'Error while decoding protected value in '
-          '{${el.breadcrumbsNames()}} of key'
-          ' {$stringKey} of entry {$uuid}.',
-          e,
+          '{${el.breadcrumbsNames()}} of entry {$uuid}.',
+          withoutSource(e),
           stackTrace,
         );
 

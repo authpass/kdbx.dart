@@ -7,6 +7,18 @@
   entry for changed on both sides, again and again.
 - `uuid` and `archive` need at least version 4. Earlier versions were allowed,
   but this library did not compile with them.
+- Names of groups, entries and fields, field values and file contents are no
+  longer logged. A missing recycle bin logged the names of all groups, a merge
+  those of all changed entries and fields, and a value or key file which could
+  not be read its content.
+  - `toString()` of `KdbxEntry` and `KdbxGroup` only has the uuid now. The one
+    of `KdbxKey` and of properties like `KdbxGroup.name` has no content. Use
+    `KdbxEntry.debugLabel()`, `KdbxGroup.name.get()` and `KdbxKey.key` where
+    it is needed.
+  - `MergeContext.debugChanges()` has the number of changed fields instead of
+    their names.
+  - Exceptions no longer contain any of it either. `KdbxFormat.read` throws a
+    `FormatException` without its `source`, also for invalid XML.
 
 ## 2.10.0
 
