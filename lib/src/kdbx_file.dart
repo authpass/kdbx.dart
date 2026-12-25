@@ -279,6 +279,10 @@ class KdbxFile {
     if (_dirtyObjectsChanged.isClosed) {
       return;
     }
+    // Nobody would get the copy, which takes long with many dirty objects.
+    if (!_dirtyObjectsChanged.hasListener) {
+      return;
+    }
     _dirtyObjectsChanged.add(UnmodifiableSetView(Set.of(dirtyObjects)));
   }
 

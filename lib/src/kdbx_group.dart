@@ -73,6 +73,24 @@ class KdbxGroup extends KdbxObject {
   List<KdbxEntry> get entries => List.unmodifiable(_entries);
   List<KdbxEntry> _entries = [];
 
+  /// The uuids of all [_entries], so that [addEntry] does not have to read
+  /// them from the XML of every entry each time. Null until it is needed.
+  ///
+  /// Only [addEntry] keeps it up to date. Everything else which changes
+  /// [_entries] or the uuid of one of them has to set it to null.
+  Set<KdbxUuid>? _entryUuids;
+
+  /// Has to be called before the uuid of a child changes from [current].
+  ///
+  /// A clone gets its final uuid before it is added to [_entries]. This must
+  /// not drop [_entryUuids], or importing many entries would be slow again.
+  @internal
+  void internalBeforeChildUuidChange(KdbxUuid? current) {
+    if (current == null || (_entryUuids?.contains(current) ?? false)) {
+      _entryUuids = null;
+    }
+  }
+
   @internal
   void internalRefreshChildren(
     List<KdbxGroup> groups,
@@ -80,6 +98,7 @@ class KdbxGroup extends KdbxObject {
   ) {
     _groups = groups;
     _entries = entries;
+    _entryUuids = null;
   }
 
   @override
@@ -95,6 +114,7 @@ class KdbxGroup extends KdbxObject {
       _entries
         ..clear()
         ..addAll(entries);
+      _entryUuids = null;
     };
   }
 
@@ -104,16 +124,24 @@ class KdbxGroup extends KdbxObject {
         'Invalid operation. Trying to add entry which is already in another group.',
       );
     }
-    if (_entries.findByUuid(entry.uuid) != null) {
+    final uuid = entry.uuid;
+    final uuids = _entryUuids ??= _entries
+        .map((e) => e.uuidOrNull)
+        .nonNulls
+        .toSet();
+    if (uuids.contains(uuid)) {
       throw KdbxDuplicateUuidException(
-        uuid: entry.uuid,
+        uuid: uuid,
         message:
             'Trying to add an entry which is already in this group. Two live '
             'entries must never share a uuid, see '
             'KdbxDao.mergeDuplicateUuidEntries.',
       );
     }
-    modifyStructural(() => _entries.add(entry));
+    modifyStructural(() {
+      _entries.add(entry);
+      uuids.add(uuid);
+    });
   }
 
   void addGroup(KdbxGroup group) {
@@ -419,6 +447,7 @@ extension KdbxGroupInternal on KdbxGroup {
       if (!_entries.remove(entry)) {
         throw StateError('Unable to remove $entry from $this (Not found)');
       }
+      _entryUuids = null;
     });
   }
 }

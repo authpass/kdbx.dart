@@ -1,3 +1,10 @@
+## Unreleased
+
+- Adding many entries to one group is much faster. The time per entry used to
+  grow with the size of the group: `KdbxGroup.addEntry` read the uuid of every
+  entry in it, and every change copied all dirty objects.
+- `KdbxFile.dirtyObjectsChanged` only makes that copy if somebody listens.
+
 ## 2.11.1
 
 - KDBX 3 files with attachments can be opened and saved on the web. This threw
