@@ -14,7 +14,8 @@ import 'internal/test_utils.dart';
 
 /// Applications write our log to files, which users attach to support mails.
 /// Every name and value used here contains [_secret], and none may be logged.
-const _secret = 'Hush';
+/// The hyphen keeps it from being part of a random uuid.
+const _secret = 'Hush-hush';
 
 void main() {
   final util = TestUtil();
@@ -144,21 +145,42 @@ void main() {
     expectPrivate([error, ...log]);
   });
 
-  test('a file with invalid xml', () async {
-    final file = create();
-    // Written as it is, so the tag after the comment has no matching end.
-    file.body.rootGroup.getAllEntries().first.node.children.add(
-      XmlComment('--><V>$_secret</X>'),
-    );
-    final bytes = await file.save();
+  // Written as it is, after the end of a comment.
+  for (final invalid in [
+    '<V>$_secret</X>',
+    '<V>one <$_secret> two</V>',
+    '<V>one <$_secret',
+    '<V $_secret>',
+  ]) {
+    test('a file with the invalid xml $invalid', () async {
+      final file = create();
+      file.body.rootGroup.getAllEntries().first.node.children.add(
+        XmlComment('-->$invalid<!--'),
+      );
+      final bytes = await file.save();
+      Object? error;
+      try {
+        await util.kdbxFormat.read(bytes, credentials);
+      } on FormatException catch (e) {
+        error = e;
+        expect(e.source, isNull);
+        expect(e.offset, isNotNull);
+      }
+      expect(error, isNotNull);
+      expectPrivate([error, ...log]);
+    });
+  }
+
+  test('a file which is not a KeePass database', () async {
     Object? error;
     try {
-      await util.kdbxFormat.read(bytes, credentials);
-    } on FormatException catch (e) {
+      await util.kdbxFormat.read(utf8.encode('$_secret, diary'), credentials);
+    } on KdbxInvalidFileStructure catch (e) {
       error = e;
-      expect(e.source, isNull);
     }
-    expect(error, isNotNull);
+    expect('$error', contains('Not a KeePass file'));
+    // Neither as text nor as the numbers it was read as.
+    expect('$error', isNot(contains('0x')));
     expectPrivate([error, ...log]);
   });
 

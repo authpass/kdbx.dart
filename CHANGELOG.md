@@ -18,7 +18,8 @@
   - `MergeContext.debugChanges()` has the number of changed fields instead of
     their names.
   - Exceptions no longer contain any of it either. `KdbxFormat.read` throws a
-    `FormatException` without its `source`, also for invalid XML.
+    `FormatException` without its `source`, also for invalid XML. Catch that
+    instead of the `XmlException` it used to be.
 
 ## 2.10.0
 

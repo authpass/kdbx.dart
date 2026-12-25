@@ -415,7 +415,13 @@ class KdbxHeader {
     // reading signature
     final sig1 = reader.readUint32();
     final sig2 = reader.readUint32();
-    if (!(sig1 == Consts.FileMagic && sig2 == Consts.Sig2Kdbx)) {
+    if (sig1 != Consts.FileMagic) {
+      // Without the bytes, they are the content of some other file.
+      throw KdbxInvalidFileStructure(
+        'Unsupported file structure. Not a KeePass file.',
+      );
+    }
+    if (sig2 != Consts.Sig2Kdbx) {
       throw KdbxInvalidFileStructure(
         'Unsupported file structure. ${ByteUtils.toHex(sig1)}, '
         '${ByteUtils.toHex(sig2)}',
