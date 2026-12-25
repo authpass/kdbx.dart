@@ -1,6 +1,6 @@
 name: kdbx
 description: KeepassX format implementation in pure dart. (kdbx 3.x and 4.x support).
-version: 2.11.0
+version: 2.11.1
 homepage: https://github.com/authpass/kdbx.dart
 
 environment:
@@ -18,7 +18,8 @@ dependencies:
   isolates: '>=3.0.0 <4.0.0'
   path: '>=1.6.0 <2.0.0'
   quiver: '>=2.1.0 <4.0.0'
-  archive: '>=4.0.0 <5.0.0'
+  # Older versions do not notice damaged gzip data on the web.
+  archive: '>=4.6.0 <5.0.0'
   supercharged_dart: '>=1.2.0 <4.0.0'
   synchronized: '>=2.2.0 <4.0.0'
 

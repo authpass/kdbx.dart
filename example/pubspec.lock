@@ -135,7 +135,7 @@ packages:
       path: ".."
       relative: true
     source: path
-    version: "2.11.0"
+    version: "2.11.1"
   lints:
     dependency: transitive
     description:

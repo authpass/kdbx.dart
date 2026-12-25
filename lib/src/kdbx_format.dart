@@ -1,10 +1,8 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:archive/archive.dart';
 import 'package:argon2_ffi_base/argon2_ffi_base.dart';
 import 'package:collection/collection.dart' show IterableExtension;
 import 'package:crypto/crypto.dart' as crypto;
@@ -26,6 +24,7 @@ import 'package:kdbx/src/kdbx_times.dart';
 import 'package:kdbx/src/kdbx_var_dictionary.dart';
 import 'package:kdbx/src/kdbx_xml.dart';
 import 'package:kdbx/src/utils/byte_utils.dart';
+import 'package:kdbx/src/utils/gzip_utils.dart';
 import 'package:kdbx/src/utils/sequence.dart';
 import 'package:logging/logging.dart';
 import 'package:meta/meta.dart';
@@ -288,7 +287,7 @@ class KdbxBody extends KdbxNode {
     final xml = generateXml(saltGenerator);
     final xmlBytes = utf8.encode(xml.toXmlString());
     final compressedBytes = (kdbxFile.header.compression == Compression.gzip
-        ? KdbxFormat._gzipEncode(xmlBytes)
+        ? GzipUtils.encode(xmlBytes)
         : xmlBytes);
 
     final encrypted = await _encryptV3(kdbxFile, compressedBytes);
@@ -307,7 +306,7 @@ class KdbxBody extends KdbxNode {
     kdbxFile.header.writeInnerHeader(bodyWriter);
     bodyWriter.writeBytes(utf8.encode(xml.toXmlString()));
     final compressedBytes = (kdbxFile.header.compression == Compression.gzip
-        ? KdbxFormat._gzipEncode(bodyWriter.output.toBytes())
+        ? GzipUtils.encode(bodyWriter.output.toBytes())
         : bodyWriter.output.toBytes());
     final encrypted = _encryptV4(
       kdbxFile,
@@ -1406,7 +1405,7 @@ class KdbxFormat {
     _logger.finer('compression: ${header.compression}');
     final ctx = KdbxReadWriteContext(binaries: [], header: header);
     if (header.compression == Compression.gzip) {
-      final xml = KdbxFormat._gzipDecode(blocks);
+      final xml = GzipUtils.decode(blocks);
       final string = utf8.decode(xml);
       return KdbxFile(
         ctx,
@@ -1461,7 +1460,7 @@ class KdbxFormat {
     final decrypted = decrypt(header, bodyContent, keys.cipherKey);
     _logger.finer('compression: ${header.compression}');
     final content = header.compression == Compression.gzip
-        ? KdbxFormat._gzipDecode(decrypted)
+        ? GzipUtils.decode(decrypted)
         : decrypted;
     final contentReader = ReaderHelper(content);
     final innerHeader = KdbxHeader.readInnerHeaderFields(
@@ -1838,19 +1837,5 @@ class KdbxFormat {
       encryptCipher,
       AesHelper.pad(payload, encryptCipher.blockSize),
     );
-  }
-
-  static Uint8List? _gzipEncode(Uint8List bytes) {
-    if (dartWebWorkaround) {
-      return GZipEncoder().encode(bytes) as Uint8List?;
-    }
-    return GZipCodec().encode(bytes) as Uint8List;
-  }
-
-  static Uint8List _gzipDecode(Uint8List bytes) {
-    if (dartWebWorkaround) {
-      return GZipDecoder().decodeBytes(bytes);
-    }
-    return GZipCodec().decode(bytes) as Uint8List;
   }
 }

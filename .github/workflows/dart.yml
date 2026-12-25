@@ -82,6 +82,12 @@ jobs:
       run: dart pub get
     - name: Run tests
       run: dart run test
+    # Some mistakes only show in JavaScript, for example the use of dart:io.
+    - name: Run web tests
+      if: matrix.os == 'ubuntu-latest'
+      run: |
+        dart test -p node test/kdbx_web_attachments_test.dart
+        dart test -p node --name web test/internal/byte_utils_test.dart
   coverage:
     runs-on: ubuntu-latest
     steps:
