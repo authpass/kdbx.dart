@@ -19,7 +19,13 @@ class GzipUtils {
 
   static Uint8List decode(Uint8List bytes) {
     if (KdbxFormat.dartWebWorkaround) {
-      return GZipDecoder().decodeBytes(bytes);
+      if (bytes.isEmpty) {
+        // Not an error for dart:io either.
+        return bytes;
+      }
+      // Without this, damaged data is no error, but gives wrong bytes. The
+      // next save would then store those.
+      return GZipDecoder().decodeBytes(bytes, verify: true);
     }
     return gzip.decode(bytes) as Uint8List;
   }

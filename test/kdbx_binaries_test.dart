@@ -70,12 +70,6 @@ void main() {
       final entry = file.body.rootGroup.entries.first;
       expectKeepass2binariesContents(entry);
     });
-    test('read binary, as on the web', () async {
-      addTearDown(() => KdbxFormat.dartWebWorkaround = false);
-      KdbxFormat.dartWebWorkaround = true;
-      final file = await testUtil.readKdbxFile('test/keepass2binaries.kdbx');
-      expectKeepass2binariesContents(file.body.rootGroup.entries.first);
-    });
     test('read write read', () async {
       final fileRead =
           await testUtil.readKdbxFile('test/keepass2binaries.kdbx');

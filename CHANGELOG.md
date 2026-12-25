@@ -2,6 +2,11 @@
 
 - KDBX 3 files with attachments can be opened and saved on the web. This threw
   `Unsupported operation`, because attachments were compressed with `dart:io`.
+- Damaged compressed data is an error on the web, like on other platforms.
+  Before, it gave wrong or missing data, which the next save then stored.
+- Requires `archive` 4.6.0, the first version which notices this. The library
+  already did not compile with version 3, and wrote unreadable files on the web
+  with 4.0.0.
 
 ## 2.10.0
 
