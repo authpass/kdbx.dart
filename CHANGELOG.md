@@ -1,4 +1,4 @@
-## Unreleased
+## 2.11.0
 
 - Allow `xml` 7 and `logging_appenders` 2.
 - `xml` 7.2 turns the line endings `\r\n` and `\r` of a file into `\n` when
