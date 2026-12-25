@@ -236,8 +236,7 @@ class KdbxGroup extends KdbxObject {
         // (see [KdbxFile.duplicateUuidsOnOpen]). we merged the first one, and
         // must not merge another into the same local object.
         mergeContext.trackWarning(
-          'Ignoring incoming object with a duplicate uuid '
-          '${otherObj.uuid} ($otherObj)',
+          'Ignoring incoming object with a duplicate uuid: $otherObj',
         );
         continue;
       }
@@ -401,10 +400,9 @@ class KdbxGroup extends KdbxObject {
     }
   }
 
+  /// Without the name, because this ends up in logs.
   @override
-  String toString() {
-    return 'KdbxGroup{uuid=$uuid,name=${name.get()}}';
-  }
+  String toString() => 'KdbxGroup{uuid=$uuid}';
 }
 
 extension KdbxGroupInternal on KdbxGroup {

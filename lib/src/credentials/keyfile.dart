@@ -6,6 +6,7 @@ import 'package:convert/convert.dart' as convert;
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:kdbx/src/credentials/credentials.dart';
 import 'package:kdbx/src/crypto/protected_value.dart';
+import 'package:kdbx/src/internal/private_data.dart';
 import 'package:kdbx/src/utils/byte_utils.dart';
 import 'package:logging/logging.dart';
 import 'package:meta/meta.dart';
@@ -68,7 +69,7 @@ class KeyFileCredentials implements CredentialsPart {
     } catch (e, stackTrace) {
       _logger.warning(
         'Unable to parse key file as hex or XML, use as is.',
-        e,
+        withoutSource(e),
         stackTrace,
       );
       final bytes = crypto.sha256.convert(keyFileContents).bytes as Uint8List;

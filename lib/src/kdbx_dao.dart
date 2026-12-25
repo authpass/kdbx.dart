@@ -165,7 +165,7 @@ extension KdbxDao on KdbxFile {
         throw KdbxDuplicateUuidException(
           uuid: kdbxObject.uuid,
           message:
-              'Unable to move the entry into "${toGroup.name.get()}", which '
+              'Unable to move the entry into $toGroup, which '
               'already holds another entry with this uuid. Repair the file '
               'first, see KdbxDao.mergeDuplicateUuidEntries.',
         );

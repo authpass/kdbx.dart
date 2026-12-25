@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 import 'package:collection/collection.dart' show IterableExtension;
+import 'package:kdbx/src/internal/private_data.dart';
 import 'package:kdbx/src/kdbx_consts.dart';
 import 'package:kdbx/src/kdbx_exceptions.dart';
 import 'package:kdbx/src/kdbx_format.dart';
@@ -177,10 +178,9 @@ abstract class KdbxSubTextNode<T> extends KdbxSubNode<T?> {
     return true;
   }
 
+  /// Without the value, because this ends up in logs.
   @override
-  String toString() {
-    return '$runtimeType{${_opt(name)?.text}}';
-  }
+  String toString() => '$runtimeType{$name}';
 }
 
 class IntNode extends KdbxSubTextNode<int?> {
@@ -275,7 +275,7 @@ class BooleanNode extends KdbxSubTextNode<bool?> {
       case 'false':
         return false;
     }
-    throw KdbxCorruptedFileException('Invalid boolean value $value for $name');
+    throw KdbxCorruptedFileException('Invalid boolean value for $name');
   }
 
   @override
@@ -413,12 +413,13 @@ class DateTimeUtcNode extends KdbxSubTextNode<DateTime?> {
     try {
       return _parse(value);
     } catch (e, stackTrace) {
+      final error = withoutSource(e);
       _logger.severe(
-        'Error while parsing time for {$name}: {$value}',
-        e,
+        'Error while parsing time for {$name}, ${value.length} characters.',
+        error,
         stackTrace,
       );
-      rethrow;
+      Error.throwWithStackTrace(error, stackTrace);
     }
   }
 

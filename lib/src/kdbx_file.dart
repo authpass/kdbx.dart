@@ -302,15 +302,9 @@ class KdbxFile {
     try {
       return CachedValue.withValue(findGroupByUuid(uuid));
     } catch (e, stackTrace) {
-      _logger.warning(() {
-        final groupDebug = body.rootGroup
-            .getAllGroups()
-            .map((g) => '${g.uuid}: ${g.name}')
-            .join('\n');
-        return 'All Groups: $groupDebug';
-      });
       _logger.severe(
-        'Inconsistency error, uuid $uuid not found in groups.',
+        'Inconsistency error, uuid $uuid not found in '
+        '${body.rootGroup.getAllGroups().length} groups.',
         e,
         stackTrace,
       );

@@ -10,15 +10,15 @@ dependencies:
   logging: '>=0.11.3+2 <2.0.0'
   crypto: '>=2.0.0 <4.0.0'
   pointycastle: '>=3.4.0 <5.0.0'
-  xml: '>=4.4.0 <7.0.0'
-  uuid: ">=3.0.0 <5.0.0"
+  xml: '>=4.4.0 <8.0.0'
+  uuid: ">=4.0.0 <5.0.0"
   meta: '>=1.0.0 <2.0.0'
   clock: '>=1.0.0 <2.0.0'
   convert: '>=2.0.0 <4.0.0'
   isolates: '>=3.0.0 <4.0.0'
   path: '>=1.6.0 <2.0.0'
   quiver: '>=2.1.0 <4.0.0'
-  archive: '>=2.0.13 <5.0.0'
+  archive: '>=4.0.0 <5.0.0'
   supercharged_dart: '>=1.2.0 <4.0.0'
   synchronized: '>=2.2.0 <4.0.0'
 
@@ -26,7 +26,7 @@ dependencies:
 
   # required for bin/
   args: '>1.5.0 <3.0.0'
-  logging_appenders: '>=0.1.0 <2.0.0'
+  logging_appenders: '>=0.1.0 <3.0.0'
   argon2_ffi_base: ^1.1.0+1
 
 dev_dependencies:
