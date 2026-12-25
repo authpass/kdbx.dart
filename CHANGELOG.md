@@ -1,4 +1,4 @@
-## Unreleased
+## 2.10.1
 
 - KDBX 3 files with attachments can be opened and saved on the web. This threw
   `Unsupported operation`, because attachments were compressed with `dart:io`.
