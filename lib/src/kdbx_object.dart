@@ -235,6 +235,7 @@ extension KdbxObjectInternal on KdbxObject {
   /// should only be used in internal code, used to clone
   /// from one kdbx file into another. (like merging).
   void forceSetUuid(KdbxUuid uuid) {
+    _parent?.internalBeforeChildUuidChange(uuidOrNull);
     _uuid.set(uuid, force: true);
   }
 
