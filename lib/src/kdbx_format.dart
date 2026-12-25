@@ -14,6 +14,7 @@ import 'package:kdbx/src/crypto/protected_salt_generator.dart';
 import 'package:kdbx/src/internal/consts.dart';
 import 'package:kdbx/src/internal/crypto_utils.dart';
 import 'package:kdbx/src/internal/extension_utils.dart';
+import 'package:kdbx/src/internal/line_endings.dart';
 import 'package:kdbx/src/internal/pointycastle_argon2.dart';
 import 'package:kdbx/src/kdbx_deleted_object.dart';
 import 'package:kdbx/src/kdbx_entry.dart';
@@ -1648,7 +1649,9 @@ class KdbxFormat {
   ) {
     final gen = _createProtectedSaltGenerator(header);
 
-    final document = xml.XmlDocument.parse(xmlString);
+    final document = xml.XmlDocument.parse(
+      keepCarriageReturns(xmlString, root: 'KeePassFile'),
+    );
     KdbxReadWriteContext.setKdbxContextForNode(document, ctx);
 
     for (final el

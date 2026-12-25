@@ -1,3 +1,13 @@
+## Unreleased
+
+- Allow `xml` 7 and `logging_appenders` 2.
+- `xml` 7.2 turns the line endings `\r\n` and `\r` of a file into `\n` when
+  reading it. KeePass writes `\r\n` on Windows. They are now kept with every
+  version of `xml`, as they were before. Otherwise merging would take such an
+  entry for changed on both sides, again and again.
+- `uuid` and `archive` need at least version 4. Earlier versions were allowed,
+  but this library did not compile with them.
+
 ## 2.10.0
 
 - Support for the data added by kdbx 4.1. Until now every save dropped the
