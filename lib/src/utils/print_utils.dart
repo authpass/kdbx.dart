@@ -35,7 +35,8 @@ class KdbxPrintUtils {
           entry.stringEntries
               .map(
                 (field) =>
-                    '$indent      ${field.key} = ${valueToSting(field.value)}',
+                    '$indent      ${field.key.key} = '
+                    '${valueToSting(field.value)}',
               )
               .join('\n'),
         );
@@ -43,7 +44,9 @@ class KdbxPrintUtils {
       buf.writeln(
         entry.binaryEntries
             .map(
-              (b) => '$indent     `- file: ${b.key} - ${b.value.value.length}',
+              (b) =>
+                  '$indent     `- file: ${b.key.key} - '
+                  '${b.value.value.length}',
             )
             .join('\n'),
       );

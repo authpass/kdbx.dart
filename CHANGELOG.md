@@ -1,12 +1,33 @@
-## 2.10.1
+## 2.11.1
 
 - KDBX 3 files with attachments can be opened and saved on the web. This threw
   `Unsupported operation`, because attachments were compressed with `dart:io`.
 - Damaged compressed data is an error on the web, like on other platforms.
   Before, it gave wrong or missing data, which the next save then stored.
-- Requires `archive` 4.6.0, the first version which notices this. The library
-  already did not compile with version 3, and wrote unreadable files on the web
-  with 4.0.0.
+- `archive` needs at least version 4.6.0, the first one which notices this.
+
+## 2.11.0
+
+- Allow `xml` 7 and `logging_appenders` 2.
+- `xml` 7.2 turns the line endings `\r\n` and `\r` of a file into `\n` when
+  reading it. KeePass writes `\r\n` on Windows. They are now kept with every
+  version of `xml`, as they were before. Otherwise merging would take such an
+  entry for changed on both sides, again and again.
+- `uuid` and `archive` need at least version 4. Earlier versions were allowed,
+  but this library did not compile with them.
+- Names of groups, entries and fields, field values and file contents are no
+  longer logged. A missing recycle bin logged the names of all groups, a merge
+  those of all changed entries and fields, and a value or key file which could
+  not be read its content.
+  - `toString()` of `KdbxEntry` and `KdbxGroup` only has the uuid now. The one
+    of `KdbxKey` and of properties like `KdbxGroup.name` has no content. Use
+    `KdbxEntry.debugLabel()`, `KdbxGroup.name.get()` and `KdbxKey.key` where
+    it is needed.
+  - `MergeContext.debugChanges()` has the number of changed fields instead of
+    their names.
+  - Exceptions no longer contain any of it either. `KdbxFormat.read` throws a
+    `FormatException` without its `source`, also for invalid XML. Catch that
+    instead of the `XmlException` it used to be.
 
 ## 2.10.0
 

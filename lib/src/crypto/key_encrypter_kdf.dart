@@ -57,9 +57,8 @@ class KdfField<T extends Object> {
 
   String debug(VarDictionary dict) {
     final value = dict.get(type, field);
-    final strValue = type == ValueType.typeBytes
-        ? ByteUtils.toHexList(value as Uint8List?)
-        : value;
+    // Only the size, this can be a secret key.
+    final strValue = value is Uint8List ? '${value.length} bytes' : value;
     return '$field=$strValue';
   }
 }

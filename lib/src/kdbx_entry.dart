@@ -76,10 +76,9 @@ class KdbxKey {
   @override
   int get hashCode => _canonicalKey.hashCode;
 
+  /// Without the name, because this ends up in logs.
   @override
-  String toString() {
-    return 'KdbxKey{key: $key}';
-  }
+  String toString() => 'KdbxKey{}';
 }
 
 extension KdbxEntryInternal on KdbxEntry {
@@ -168,12 +167,12 @@ extension KdbxEntryInternal on KdbxEntry {
       other._overwriteNodes,
     );
     // overwrite all strings
-    final stringsDiff = _diffMap(_strings, other._strings);
-    if (stringsDiff.isNotEmpty) {
+    final changedStrings = _countDifferences(_strings, other._strings);
+    if (changedStrings > 0) {
       overwriteContext.trackChange(
         this,
         node: 'strings',
-        debug: 'changed: ${stringsDiff.join(',')}',
+        debug: 'changed: $changedStrings',
       );
     }
     _strings.clear();
@@ -203,16 +202,8 @@ extension KdbxEntryInternal on KdbxEntry {
     }
   }
 
-  List<String> _diffMap(Map<Object, Object?> a, Map<Object, Object?> b) {
-    final keys = {...a.keys, ...b.keys};
-    final ret = <String>[];
-    for (final key in keys) {
-      if (a[key] != b[key]) {
-        ret.add(key.toString());
-      }
-    }
-    return ret;
-  }
+  int _countDifferences(Map<Object, Object?> a, Map<Object, Object?> b) =>
+      {...a.keys, ...b.keys}.where((key) => a[key] != b[key]).length;
 }
 
 class KdbxEntry extends KdbxObject {
@@ -859,7 +850,7 @@ class KdbxEntry extends KdbxObject {
 
   void setString(KdbxKey key, StringValue? value) {
     if (_strings[key] == value) {
-      _logger.finest('Value did not change for $key');
+      _logger.finest('Value of a string did not change in $uuid');
       return;
     }
     modify(() {
@@ -978,7 +969,7 @@ class KdbxEntry extends KdbxObject {
       final binary = _binaries.remove(binaryKey);
       if (binary == null) {
         throw StateError(
-          'Trying to remove binary key $binaryKey does not exist.',
+          'Trying to remove a binary which does not exist in $uuid.',
         );
       }
       // binary will not be removed (yet) from file, because it will
@@ -1004,7 +995,7 @@ class KdbxEntry extends KdbxObject {
         return k;
       }
     }
-    throw StateError('Unable to find unique name for $fileName');
+    throw StateError('Unable to find unique name for a binary in $uuid');
   }
 
   /// The revision in [history] that holds the same version as [version]:
@@ -1423,9 +1414,7 @@ class KdbxEntry extends KdbxObject {
 
   String? debugLabel() => label ?? _plainValue(KdbxKeyCommon.USER_NAME);
 
+  /// Without the name, because this ends up in logs. See [debugLabel].
   @override
-  String toString() {
-    return 'KdbxEntry{uuid=$uuid,'
-        'name=${debugLabel()}}';
-  }
+  String toString() => 'KdbxEntry{uuid=$uuid}';
 }
