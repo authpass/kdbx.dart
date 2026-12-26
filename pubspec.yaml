@@ -1,6 +1,6 @@
 name: kdbx
 description: KeepassX format implementation in pure dart. (kdbx 3.x and 4.x support).
-version: 2.11.1
+version: 2.11.2
 homepage: https://github.com/authpass/kdbx.dart
 
 environment:

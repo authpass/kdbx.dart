@@ -1,4 +1,4 @@
-## Unreleased
+## 2.11.2
 
 - Adding many entries to one group is much faster. The time per entry used to
   grow with the size of the group: `KdbxGroup.addEntry` read the uuid of every
@@ -6,6 +6,9 @@
 - `KdbxFile.dirtyObjectsChanged` only makes that copy if somebody listens.
 - Merging files with many entries in one group is much faster, and so is moving
   many entries to one. Both searched the whole group for every entry.
+- An entry without a readable uuid no longer prevents adding or moving others
+  to its group. Moving such an entry itself still throws, but no longer takes
+  it out of its group first.
 
 ## 2.11.1
 
