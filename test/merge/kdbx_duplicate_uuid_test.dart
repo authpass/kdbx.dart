@@ -267,6 +267,39 @@ void main() {
         expect(file.isDirty, isFalse);
       });
     });
+    test(
+      'a duplicate in another group is not moved next to its twin',
+      () async {
+        await withClock(fakeClock, () async {
+          final file = testUtil.createEmptyFile();
+          final root = file.body.rootGroup;
+          final group = file.createGroup(parent: root, name: 'group');
+          final kept = testUtil.createEntry(file, root, 'kept', 'pass');
+          final other = await testUtil.saveAndRead(file);
+          final twin = testUtil.createEntry(file, group, 'twin', 'pass')
+            ..forceSetUuid(kept.uuid);
+          proceedSeconds(10);
+          // The other file has it in the root group since later than the twin
+          // is in its group, but there is one in the root group here as well.
+          other.body.rootGroup.entries.single.times.locationChanged.set(
+            now.toUtc(),
+          );
+
+          expect(
+            () => file.merge(other),
+            throwsA(
+              isA<KdbxMergeException>().having(
+                (e) => e.uuid,
+                'uuid',
+                kept.uuid,
+              ),
+            ),
+          );
+          expect(root.entries, [kept]);
+          expect(group.entries, [twin]);
+        });
+      },
+    );
     test('a deleted object stops claiming its old group', () async {
       await withClock(fakeClock, () async {
         // No duplicates needed for this one: an object the merge removed used

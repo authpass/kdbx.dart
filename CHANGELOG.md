@@ -4,6 +4,8 @@
   grow with the size of the group: `KdbxGroup.addEntry` read the uuid of every
   entry in it, and every change copied all dirty objects.
 - `KdbxFile.dirtyObjectsChanged` only makes that copy if somebody listens.
+- Merging files with many entries in one group is much faster, and so is moving
+  many entries to one. Both searched the whole group for every entry.
 
 ## 2.11.1
 

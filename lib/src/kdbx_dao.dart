@@ -157,11 +157,7 @@ extension KdbxDao on KdbxFile {
       // moving an entry inside a group which also holds its twin would
       // otherwise match the entry itself, read as a move that changes
       // nothing, and start mutating anyway.
-      final collision = toGroup.entries.any(
-        (entry) =>
-            !identical(entry, kdbxObject) && entry.uuid == kdbxObject.uuid,
-      );
-      if (collision) {
+      if (toGroup.internalHasTwinOf(kdbxObject)) {
         throw KdbxDuplicateUuidException(
           uuid: kdbxObject.uuid,
           message:
