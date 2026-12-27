@@ -987,12 +987,16 @@ class KdbxEntry extends KdbxObject {
   /// compared for revisions whose time matches, which is rarely more than
   /// one.
   ///
-  /// History de-duplication passes [fieldOrderMatters] as false, so a
-  /// revision written back in a different field layout is still the same
-  /// revision. The ancestry checks in [_mergeWinner] pass true: whether
-  /// a version was made from another is about that exact version, and an
-  /// order-only variant matching the recorded ancestor would let the
-  /// merge outcome depend on the order replicas arrive in.
+  /// History de-duplication relies on the [fieldOrderMatters] default
+  /// of false, so a revision written back in a different field layout
+  /// is still the same revision. The ancestry checks in [_mergeWinner]
+  /// pass true: whether a version was made from another is about that
+  /// exact version, and an order-only variant matching the recorded
+  /// ancestor would let the merge outcome depend on the order replicas
+  /// arrive in. The price of that exactness: a descendant sharing its
+  /// ancestor's second, whose recorded revision passed through a writer
+  /// which laid the fields out differently, is no longer recognized as
+  /// a descendant, and the winner falls back to the content hash.
   static KdbxEntry? _findHistoryEntry(
     List<KdbxEntry> history,
     KdbxEntry version, {

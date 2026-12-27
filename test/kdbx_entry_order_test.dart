@@ -206,7 +206,20 @@ void main() {
               .toList();
         }
 
-        expect(await mergeAll([a, b, c]), await mergeAll([a, c, b]));
+        final deliveries = [
+          [a, b, c],
+          [a, c, b],
+          [b, a, c],
+          [b, c, a],
+          [c, a, b],
+          [c, b, a],
+        ];
+        List<String>? settled;
+        for (final delivery in deliveries) {
+          final order = await mergeAll(delivery);
+          settled ??= order;
+          expect(order, settled, reason: 'delivery $delivery diverged');
+        }
       },
     );
 
