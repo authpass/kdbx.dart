@@ -215,10 +215,20 @@ class KdbxFile {
   /// listing it here would leave that edit unsaved with nothing left to prompt
   /// for it.
   ///
+  /// With [customData], the custom data of the database
+  /// (`KdbxMeta.customData`) is marked clean as well. It is no [KdbxObject],
+  /// and no reason to save if an application only counts something in there:
+  /// after a failed save, the new count would otherwise keep the file dirty
+  /// and [prepareRefresh] from working. Other settings stay as they are.
+  ///
+  /// This covers every unsaved item in there, not only the application's
+  /// own: also one of a plugin, or one which a [merge] brought in. Like the
+  /// objects, they keep their values, but nothing is left to prompt for them.
+  ///
   /// This is not a save, so it does not make anything outside this program's
   /// memory hold the objects: [KdbxObject.isKnownOutsideThisSession] goes on
   /// answering that question for itself.
-  void markClean(Iterable<KdbxObject> objects) {
+  void markClean(Iterable<KdbxObject> objects, {bool customData = false}) {
     internalInvalidateRefresh();
     final at = TimeSequence.now();
     final cleanedObjects = objects
@@ -226,6 +236,10 @@ class KdbxFile {
         .toList();
 
     dirtyObjects.removeAll(cleanedObjects);
+    final databaseData = body.meta.customData;
+    if (customData && databaseData.isDirty) {
+      databaseData.clean(at);
+    }
     _logger.finer(
       'Marked ${cleanedObjects.length} object(s) clean without saving. '
       'Remaining dirty objects: ${dirtyObjects.length}',

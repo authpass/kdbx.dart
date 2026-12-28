@@ -1,3 +1,9 @@
+## 2.12.0
+
+- `KdbxFile.markClean(…, customData: true)` also drops the unsaved state of
+  the custom data of the database. After a failed save, a counter in there
+  kept the file dirty, and `prepareRefresh` from working.
+
 ## 2.11.2
 
 - Adding many entries to one group is much faster. The time per entry used to
