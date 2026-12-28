@@ -1,4 +1,4 @@
-## Unreleased
+## 2.12.0
 
 - `KdbxFile.markClean(…, customData: true)` also drops the unsaved state of
   the custom data of the database. After a failed save, a counter in there
