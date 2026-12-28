@@ -221,6 +221,10 @@ class KdbxFile {
   /// after a failed save, the new count would otherwise keep the file dirty
   /// and [prepareRefresh] from working. Other settings stay as they are.
   ///
+  /// This covers every unsaved item in there, not only the application's
+  /// own: also one of a plugin, or one which a [merge] brought in. Like the
+  /// objects, they keep their values, but nothing is left to prompt for them.
+  ///
   /// This is not a save, so it does not make anything outside this program's
   /// memory hold the objects: [KdbxObject.isKnownOutsideThisSession] goes on
   /// answering that question for itself.
