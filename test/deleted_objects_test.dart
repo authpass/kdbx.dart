@@ -1,6 +1,8 @@
 @Tags(['kdbx4'])
 library;
 
+import 'dart:typed_data';
+
 import 'package:kdbx/kdbx.dart';
 import 'package:kdbx/src/kdbx_xml.dart';
 import 'package:logging/logging.dart';
@@ -260,6 +262,54 @@ void main() {
         entry.getString(KdbxKeyCommon.USER_NAME)?.getText(),
         'edited',
       );
+    });
+
+    group('with the custom data of the database', () {
+      late KdbxFile file;
+      late Uint8List saved;
+
+      setUp(() async {
+        file = testUtil.createEmptyFile();
+        saved = await file.save();
+        file.body.meta.customData['counter'] = '1';
+        await expectLater(
+          file.saveTo((_) async => throw StateError('Storage is full')),
+          throwsStateError,
+        );
+        expect(file.isDirty, isTrue);
+      });
+
+      test('a counter of a failed save no longer prevents a refresh', () async {
+        file.markClean([], customData: true);
+
+        expect(file.isDirty, isFalse);
+        expect(file.body.meta.customData['counter'], '1');
+        final refresh = await file.prepareRefresh(saved);
+        expect(refresh.apply(), isNotNull);
+        expect(file.body.meta.customData.containsKey('counter'), isFalse);
+      });
+
+      test('it stays dirty unless asked for', () {
+        file.markClean([]);
+        expect(file.isDirty, isTrue);
+      });
+
+      test('other settings and objects stay dirty', () {
+        file.body.meta.databaseName.set('Renamed');
+        file.markClean([], customData: true);
+        expect(file.isDirty, isTrue);
+        expect(file.body.meta.customData.isDirty, isFalse);
+        expect(file.body.meta.isDirty, isTrue);
+      });
+
+      test('a later change counts again', () async {
+        file.markClean([], customData: true);
+        file.body.meta.customData['counter'] = '2';
+        expect(file.isDirty, isTrue);
+
+        await file.save();
+        expect(file.isDirty, isFalse);
+      });
     });
   });
 }
